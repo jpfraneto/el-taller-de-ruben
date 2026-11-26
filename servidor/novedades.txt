@@ -1,0 +1,6 @@
+Rubén es gratis y cualquiera lo instala con una línea (eltallerderuben.cl). Elige tu IA: Claude o ChatGPT (Codex), con tu cuenta. Le hablas por Telegram.
+El Taller se instala en un servidor Linux (Ubuntu/Debian): sirve tu página con un borrador para mirar antes, y le hablas a Rubén por Telegram. Se actualiza solo.
+Rubén te manda archivos por WhatsApp (PDF, fotos, videos), escucha tus audios y puede cambiar las páginas que le dejas, sin PIN.
+Más seguro: Claude ya no puede leer nada fuera de tu negocio ni llegar al panel, y las actualizaciones solo se instalan si vienen firmadas por El Taller.
+Rubén te manda tu código por WhatsApp y, al instalarlo, ese WhatsApp queda conectado solo: sin código de pareo.
+Rubén por WhatsApp con todo tuyo: tu app de Meta, tu pasarela en tu Cloudflare. Si tu computador está apagado, te avisa y lo hace al volver; guarda las fotos que le mandas; y publicar o borrar espera tu sí.

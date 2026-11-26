@@ -1,0 +1,31 @@
+{
+  // eltallerderuben.cl: Rubén's door (puerta/) and /instalar; brand subdomains redirect to <marca>.jpfraneto.com (src/worker.js).
+  // public/ and quest-dominio/ are the old door and the domain tutorial, kept for reference; not deployed.
+  "name": "eltallerderuben",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-10-01",
+  "assets": { "directory": "./puerta", "binding": "ASSETS", "run_worker_first": true },
+  "routes": [
+    { "pattern": "eltallerderuben.cl", "custom_domain": true },
+    // www already has its own (proxied) DNS record, so it takes a plain route instead of a custom domain
+    { "pattern": "www.eltallerderuben.cl/*", "zone_name": "eltallerderuben.cl" },
+    { "pattern": "eltallerderuben.jpfraneto.com", "custom_domain": true },
+    { "pattern": "campoymar.eltallerderuben.cl", "custom_domain": true },
+    { "pattern": "cglimpiezas.eltallerderuben.cl", "custom_domain": true },
+    { "pattern": "parcelasyterrenos.eltallerderuben.cl", "custom_domain": true },
+    { "pattern": "arboldelilith.eltallerderuben.cl", "custom_domain": true },
+    { "pattern": "tuauto.eltallerderuben.cl", "custom_domain": true },
+    { "pattern": "umbralsur.eltallerderuben.cl", "custom_domain": true },
+    { "pattern": "endemico.eltallerderuben.cl", "custom_domain": true },
+    { "pattern": "lajunta.eltallerderuben.cl", "custom_domain": true },
+    { "pattern": "aubel.eltallerderuben.cl", "custom_domain": true }
+  ],
+  // Staging: the env below is https://staging.eltallerderuben.cl, its own worker with the same code and assets (noindex).
+  // Deploy with --env staging, check it there from the phone, then deploy without --env to take it live.
+  "env": {
+    "staging": {
+      "name": "eltallerderuben-staging",
+      "routes": [{ "pattern": "staging.eltallerderuben.cl", "custom_domain": true }]
+    }
+  }
+}
