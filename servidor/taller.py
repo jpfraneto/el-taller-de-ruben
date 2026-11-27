@@ -40,7 +40,7 @@ try:  # la conversación en tramos (hilo.py, v0.14). Un computador que se actual
 except ImportError:
     hilo = None
 
-VERSION = "0.14.0"
+VERSION = "0.14.1"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -64,6 +64,10 @@ PANEL_PORT = int(os.environ.get("TALLER_PANEL_PORT") or _puertos().get("panel") 
 WEBHOOK_PORT = int(os.environ.get("TALLER_WEBHOOK_PORT") or _puertos().get("webhook") or 4748)
 GRAPH = (os.environ.get("TALLER_GRAPH_BASE") or "https://graph.facebook.com").rstrip("/")
 IGRAPH = (os.environ.get("TALLER_IG_BASE") or "https://graph.instagram.com").rstrip("/")
+# El reparto de Rubén (reparto/ en este repo): le trae a este computador los mensajes de su dueño. Hasta 0.14.0 vivía en
+# eltallerconjp.jpfraneto.com, que todavía le pasa todo al reparto; cargar() cambia la dirección guardada.
+REPARTO = (os.environ.get("TALLER_REPARTO") or "https://reparto.eltallerderuben.cl").rstrip("/")
+REPARTO_VIEJO = "https://eltallerconjp.jpfraneto.com"
 CONFIG = os.path.join(PRIV, "config.json")
 LABEL = "com.eltaller.servidor"
 PLIST = os.path.join(HOME, "Library", "LaunchAgents", LABEL + ".plist")
@@ -100,7 +104,7 @@ def _defecto():
         "atiende_clientes": False,
         "ventana": {"url": "", "clave": "", "ultimo_ok": "", "error": ""},
         # Conectado por El Taller (la app de JP en Meta): los mensajes llegan por el reparto, sin túnel.
-        "taller_meta": {"base": os.environ.get("TALLER_EL_TALLER") or "https://eltallerconjp.jpfraneto.com", "cliente": "", "clave": "", "cursor": 0,
+        "taller_meta": {"base": REPARTO, "cliente": "", "clave": "", "cursor": 0,
                         "conectado_en": "", "escuchando_en": "", "error": ""},
         "conexion": {"s": "", "secreto": "", "creada": 0},
         # Su espacio en El Taller (eltallerconjp): con el código de instalación, este computador recibe una llave y baja su contexto
@@ -140,6 +144,9 @@ def cargar():
             v = re.match(r"v(\d+)", c["meta"].get("graph_version") or "")
             if not v or int(v.group(1)) < 27:  # Meta va en v27: las versiones viejas se apagan con el tiempo
                 c["meta"]["graph_version"] = "v27.0"
+            tm = c["taller_meta"]  # el reparto se mudó (2026-11-27): el mismo cliente, la misma clave, el mismo cursor
+            if tm.get("tipo") != "propia" and (tm.get("base") or "").rstrip("/") == REPARTO_VIEJO:
+                tm["base"] = REPARTO
         else:
             guardar(c)
         return c
@@ -1898,14 +1905,14 @@ def ruben_alta():
     esp, tm = c["espacio"], c["taller_meta"]
     if c["whatsapp"].get("via") == "propia":
         raise ValueError("Este computador ya tiene su propio número de WhatsApp (`taller pasarela`)")
-    previo = {"cliente": tm["cliente"], "clave": tm["clave"]} if tm.get("cliente") and tm.get("tipo") != "propia" and tm["base"] == esp["base"] else {}
-    st, j = http("POST", esp["base"].rstrip("/") + "/ruben/alta", esp.get("llave", ""), previo, timeout=20)
+    previo = {"cliente": tm["cliente"], "clave": tm["clave"]} if tm.get("cliente") and tm.get("tipo") != "propia" and tm["base"].rstrip("/") == REPARTO else {}
+    st, j = http("POST", REPARTO + "/ruben/alta", esp.get("llave", ""), previo, timeout=20)
     if st != 200:
         raise ValueError(_err(j))
 
     def f(c):
         if j.get("clave"):
-            c["taller_meta"].update(base=esp["base"], cliente=j["cliente"], clave=j["clave"], cursor=0)
+            c["taller_meta"].update(base=REPARTO, cliente=j["cliente"], clave=j["clave"], cursor=0)
         c["taller_meta"].update(tipo="ruben", conectado_en=ahora(), error="")
         c["whatsapp"].update(phone_number_id=j["phone_number_id"], numero=j.get("numero", ""), nombre=j.get("nombre") or "Rubén",
                              waba_id="", token="", via="ruben", verificado_en=ahora())
