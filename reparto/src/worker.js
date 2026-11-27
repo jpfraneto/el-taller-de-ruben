@@ -215,11 +215,32 @@ async function clienteOk(request, env, url) {  // ?c=<cliente> + Bearer <clave> 
   return c.clave_h && (await igual(await sha256hex(clave), c.clave_h)) ? cliente : "";
 }
 
-async function relay(request, env, url) {
+async function relay(request, env, url, ctx) {
   const cliente = await clienteOk(request, env, url);
   if (!cliente) return json({ error: "clave" }, 401);
   const desde = Number(url.searchParams.get("desde") || 0) || 0;
-  return caja(env, "cliente:" + cliente).fetch(`https://caja/sacar?desde=${desde}&espera=25`);
+  const r = await caja(env, "cliente:" + cliente).fetch(`https://caja/sacar?desde=${desde}&espera=25`);
+  const d = await r.json();
+  // 👀 en Telegram: el computador del dueño ya tiene su mensaje (como el bot de Umbral Sur). 👍 cuando Rubén contesta.
+  const vistos = new Map();
+  for (const ev of d.eventos || []) for (const e of (ev.aviso && ev.aviso.entry) || []) for (const ch of e.changes || []) {
+    for (const m of (ch.value && ch.value.messages) || []) {
+      const t = String(m.id || "").match(/^tg:(-?\d+):(\d+)$/);
+      if (t) { if (!vistos.has(t[1])) vistos.set(t[1], []); vistos.get(t[1]).push(Number(t[2])); }
+    }
+  }
+  if (vistos.size && env.RUBEN_TG_TOKEN) ctx.waitUntil((async () => {
+    for (const [chat, ids] of vistos) {
+      await cajaPedir(env, "ruben", "/ruben/vistos", { que: "poner", chat, ids });
+      for (const id of ids) await tgReaccion(env, chat, id, "👀");
+    }
+  })());
+  return json(d);
+}
+
+// Una reacción de Rubén a un mensaje del dueño en Telegram ("" la saca). Si falla, no importa.
+async function tgReaccion(env, chat, id, emoji) {
+  await tg(env, "setMessageReaction", { chat_id: chat, message_id: id, reaction: emoji ? [{ type: "emoji", emoji }] : [] }).catch(() => {});
 }
 
 // ───────── Rubén: el WhatsApp de El Taller, un número para todos los dueños ─────────
@@ -473,7 +494,13 @@ async function ruben(request, env, url) {
       const dueno = ru.cliente === cliente;
       const lead = !dueno && cliente === (ru.propio || env.RUBEN_CLIENTE_PROPIO) && (await cajaPedir(env, "cliente:" + cliente, "/ruben/lead", { de: a })).ok;
       if (!dueno && !lead) return json({ error: "ese número no es dueño de este computador" }, 403);
-      return json(await rubenTexto(env, a, d.texto));
+      const r = await rubenTexto(env, a, d.texto);
+      const t = String((r.messages && r.messages[0] && r.messages[0].id) || "").match(/^tg:(-?\d+):/);
+      if (t) {  // contestó: lo que estaba en 👀 pasa a 👍
+        const { ids } = await cajaPedir(env, "ruben", "/ruben/vistos", { que: "sacar", chat: t[1] });
+        for (const id of ids || []) await tgReaccion(env, t[1], id, "👍");
+      }
+      return json(r);
     }
     if (p === "/ruben/archivo" && request.method === "POST") {
       // solo a un dueño de este computador: a quien escribe sin ser dueño (un lead) nunca le llegan archivos
@@ -525,7 +552,7 @@ export default class Reparto extends WorkerEntrypoint {
   async fetch(request) {
     const env = this.env, ctx = this.ctx, url = new URL(request.url), p = url.pathname;
     if (p === "/telegram") return telegram(request, env, ctx);
-    if (p === "/relay") return relay(request, env, url);
+    if (p === "/relay") return relay(request, env, url, ctx);
     if (p.startsWith("/ruben/")) return ruben(request, env, url);
     if (p === "/conectar" || p.startsWith("/conectar/")) return conectar(request, env, url);
     if (p === "/pin" || p.startsWith("/pin/")) return env.ASSETS.fetch(new Request(url.origin + "/pin/", request));
@@ -626,6 +653,13 @@ export class Caja {
       if (d.que === "de") return Response.json({ de: (await st.get("tgu:" + d.uid)) || "" });
       if (d.que === "chat") return Response.json({ chat: (await st.get("can:" + d.de)) === "tg" ? (await st.get("tgc:" + d.de)) || "" : "" });
       return Response.json({ error: "no existe" }, { status: 404 });
+    }
+    if (url.pathname === "/ruben/vistos") {  // los mensajes de cada chat de Telegram que están en 👀 (vis:<chat>)
+      const { que, chat, ids } = await request.json();
+      const antes = (await st.get("vis:" + chat)) || [];
+      if (que === "poner") { await st.put("vis:" + chat, [...new Set([...antes, ...ids])].slice(-50)); return Response.json({ ok: true }); }
+      await st.delete("vis:" + chat);
+      return Response.json({ ids: antes });
     }
     if (url.pathname === "/ruben/propio") {  // el computador de El Taller (reemplaza a RUBEN_CLIENTE_PROPIO)
       await st.put("propio", (await request.json()).cliente);
