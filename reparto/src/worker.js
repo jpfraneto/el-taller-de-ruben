@@ -1,0 +1,703 @@
+// El reparto de Rubén · reparto.eltallerderuben.cl: le lleva a cada computador los mensajes de SU dueño.
+// Deploy: cd reparto && npx wrangler deploy. Vino de jpfraneto.com/os/web (2026-11-27), con su caja (los Durable Objects
+// Caja se transfirieron con todo lo que tenían: dueños, códigos, PINs, colas). eltallerconjp.jpfraneto.com sigue pasándole
+// aquí /relay, /ruben/*, /telegram, /conectar y /pin para los computadores que se instalaron antes.
+//
+// Conectar (desde el teléfono del dueño, abierto por el QR del panel de su computador):
+//   GET  /conectar?s=<sesión>&h=<sha256(secreto)>   la página con los dos botones (public/conectar/index.html)
+//   GET  /conectar/config                           lo público que necesita la página (app id, configuraciones)
+//   GET  /conectar/instagram?s=&h=                  → login unificado de Meta (Instagram), vuelve a /conectar/vuelta
+//   GET  /conectar/vuelta?code=&state=              cambia el código por el token de negocio, busca sus cuentas de Instagram
+//   POST /conectar/whatsapp {s,h,code,waba_id,phone_number_id,business_id,app}   Embedded Signup (el código dura 30 s);
+//                                                   app: el número ya está en la app WhatsApp Business del teléfono
+//   POST /conectar/recoger {s,secreto,cliente?,clave?}   el servidor del dueño recoge lo conectado (una vez)
+// Mensajes:
+//   GET  /relay?desde=N   (Authorization: Bearer <clave del cliente>)   el servidor del dueño recibe SUS avisos (espera hasta 25 s)
+//   RPC  meta(aviso, usados)   el webhook de la app de Meta vive en el Worker el-taller (/meta: lo verifica, saca lo que es de
+//                              El Taller) y pasa aquí el aviso; aquí se reparte por phone_number_id / cuenta de Instagram.
+//   RPC  texto(de, texto, preview)   un texto de Rubén a un número (la bienvenida que manda el espacio de El Taller)
+// Rubén (el WhatsApp de El Taller, un número para todos los dueños): ver "Rubén" más abajo.
+//
+// Secretos del Worker: META_APP_SECRET (conectar), RUBEN_WA_TOKEN, RUBEN_TG_TOKEN, RUBEN_TG_SECRETO. Nada de tokens de clientes
+// queda guardado aquí más allá de lo que tarda el dueño en recogerlos (la sesión vive 30 minutos y se borra al recoger).
+import { WorkerEntrypoint } from "cloudflare:workers";
+
+const SESION_TTL = 30 * 60 * 1000;
+const json = (d, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
+const enc = new TextEncoder();
+
+async function sha256hex(t) {
+  const b = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(t)));
+  return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+async function igual(a, b) {
+  const [x, y] = await Promise.all([sha256hex(String(a)), sha256hex(String(b))]);
+  let r = 0;
+  for (let i = 0; i < x.length; i++) r |= x.charCodeAt(i) ^ y.charCodeAt(i);
+  return r === 0;
+}
+const azar = (n = 24) => {
+  const b = crypto.getRandomValues(new Uint8Array(n));
+  return btoa(String.fromCharCode(...b)).replace(/[+/=]/g, (c) => ({ "+": "-", "/": "_", "=": "" })[c]);
+};
+const valido = (s) => typeof s === "string" && /^[A-Za-z0-9_-]{16,64}$/.test(s);
+const caja = (env, nombre) => env.CAJA.get(env.CAJA.idFromName(nombre));
+async function cajaPedir(env, nombre, ruta, datos) {
+  const r = await caja(env, nombre).fetch("https://caja" + ruta, datos === undefined ? {} : { method: "POST", body: JSON.stringify(datos) });
+  return r.json();
+}
+
+async function graph(env, metodo, ruta, token, cuerpo) {
+  const v = env.GRAPH_VERSION || "v27.0";
+  const url = `${env.GRAPH_BASE || "https://graph.facebook.com"}/${v}/${ruta}`;  // GRAPH_BASE: solo para pruebas locales
+  const r = await fetch(url, {
+    method: metodo,
+    headers: { ...(token ? { authorization: "Bearer " + token } : {}), ...(cuerpo ? { "content-type": "application/json" } : {}) },
+    body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j.error && j.error.message) || "Meta respondió " + r.status);
+  return j;
+}
+async function cambiarCodigo(env, code, redirect) {
+  if (!env.META_APP_SECRET) throw new Error("Falta META_APP_SECRET en el Worker");
+  const q = new URLSearchParams({ client_id: env.META_APP_ID, client_secret: env.META_APP_SECRET, code });
+  if (redirect) q.set("redirect_uri", redirect);
+  const j = await graph(env, "GET", "oauth/access_token?" + q);
+  if (!j.access_token) throw new Error("Meta no entregó el token");
+  return j.access_token;
+}
+
+// ───────── conectar ─────────
+async function sesionLista(env, s, h) {
+  if (!valido(s) || !/^[0-9a-f]{64}$/.test(h || "")) throw new Error("Este enlace no es válido: ábrelo desde el panel de tu computador");
+  const d = await cajaPedir(env, "sesion:" + s, "/leer");
+  if (d.h && d.h !== h) throw new Error("Este enlace no es válido");
+  if (d.creada && Date.now() - d.creada > SESION_TTL) throw new Error("El enlace venció: genera otro en el panel");
+  if (!d.h) await cajaPedir(env, "sesion:" + s, "/guardar", { h, creada: Date.now() });
+  return d;
+}
+
+async function conectar(request, env, url) {
+  const p = url.pathname, q = url.searchParams, base = url.origin;
+  try {
+    if (p === "/conectar/config") {
+      return json({ app_id: env.META_APP_ID, ig_config: env.IG_CONFIG_ID || "", wa_config: env.WA_CONFIG_ID || "", version: env.GRAPH_VERSION || "v27.0",
+        listo: !!env.META_APP_SECRET });
+    }
+    if (p === "/conectar/instagram") {
+      await sesionLista(env, q.get("s"), q.get("h"));
+      if (!env.IG_CONFIG_ID) throw new Error("Instagram todavía no está configurado en El Taller");
+      const d = new URLSearchParams({ client_id: env.META_APP_ID, config_id: env.IG_CONFIG_ID, response_type: "code",
+        override_default_response_type: "true", redirect_uri: base + "/conectar/vuelta", state: q.get("s") + "." + q.get("h") });
+      return Response.redirect("https://www.facebook.com/dialog/oauth?" + d, 302);
+    }
+    if (p === "/conectar/vuelta") {
+      const [s, h] = (q.get("state") || "").split(".");
+      const volver = (extra) => Response.redirect(`${base}/conectar?s=${encodeURIComponent(s)}&h=${encodeURIComponent(h)}&${extra}`, 302);
+      if (q.get("error")) return volver("error=" + encodeURIComponent(q.get("error_description") || q.get("error")));
+      await sesionLista(env, s, h);
+      const token = await cambiarCodigo(env, q.get("code") || "", base + "/conectar/vuelta");
+      const yo = await graph(env, "GET", "me?fields=client_business_id", token).catch(() => ({}));
+      const cuentas = (await graph(env, "GET", "me/assigned_instagram_accounts?fields=id,username", token)).data || [];
+      const suscritas = [];
+      for (const c of cuentas) {  // que Meta avise de los mensajes de cada cuenta
+        try { await graph(env, "POST", `${c.id}/subscribed_apps?subscribed_fields=messages`, token); suscritas.push(c.id); } catch (e) { /* queda en la lista igual */ }
+      }
+      await cajaPedir(env, "sesion:" + s, "/guardar", { ig: { token, business_id: yo.client_business_id || "", cuentas, suscritas } });
+      return volver("listo=instagram");
+    }
+    if (p === "/conectar/whatsapp" && request.method === "POST") {
+      const d = await request.json();
+      await sesionLista(env, d.s, d.h);
+      const token = await cambiarCodigo(env, d.code || "");
+      // The number already lives in the WhatsApp Business app (Meta's "coexistence"): Meta only gives the waba_id, so the
+      // number is looked up; and it's NOT registered again (/register is for numbers that aren't on WhatsApp): the app
+      // keeps working on the phone and the API answers in parallel.
+      const app = d.app === true;
+      if (app && /^\d+$/.test(d.waba_id || "") && !/^\d+$/.test(d.phone_number_id || "")) {
+        const ns = (await graph(env, "GET", `${d.waba_id}/phone_numbers?fields=id`, token).catch(() => ({}))).data || [];
+        d.phone_number_id = ns[0] && ns[0].id;
+      }
+      if (!/^\d+$/.test(d.waba_id || "") || !/^\d+$/.test(d.phone_number_id || "")) throw new Error("Meta no devolvió el número");
+      // el número tiene que ser de esa cuenta de WhatsApp (si no, cualquiera podría pedir el de otro negocio)
+      const suyos = (await graph(env, "GET", `${d.waba_id}/phone_numbers?fields=id`, token)).data || [];
+      if (!suyos.some((n) => String(n.id) === String(d.phone_number_id))) throw new Error("Ese número no es de esa cuenta de WhatsApp");
+      await graph(env, "POST", `${d.waba_id}/subscribed_apps`, token, {});
+      const pin = app ? "" : String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+      let registrado = true;
+      if (!app) {
+        try { await graph(env, "POST", `${d.phone_number_id}/register`, token, { messaging_product: "whatsapp", pin }); } catch (e) { registrado = String(e.message); }
+      }
+      const num = await graph(env, "GET", `${d.phone_number_id}?fields=display_phone_number,verified_name`, token).catch(() => ({}));
+      await cajaPedir(env, "sesion:" + d.s, "/guardar", { wa: { token, waba_id: d.waba_id, phone_number_id: d.phone_number_id, business_id: d.business_id || "",
+        numero: num.display_phone_number || "", nombre: num.verified_name || "", pin, registrado, app } });
+      return json({ ok: true, numero: num.display_phone_number || "" });
+    }
+    if (p === "/conectar/estado") {  // para la página: qué quedó conectado (sin tokens)
+      const d = await sesionLista(env, q.get("s"), q.get("h"));
+      const h_ = d.hechos || [];
+      return json({ instagram: [...h_.filter((x) => x.startsWith("@")), ...(d.ig ? d.ig.cuentas.map((c) => "@" + c.username) : [])],
+        whatsapp: d.wa ? d.wa.numero : (h_.find((x) => x.startsWith("+")) || ""), recogido: h_.length > 0 && !d.ig && !d.wa });
+    }
+    if (p === "/conectar/recoger" && request.method === "POST") {
+      const d = await request.json();
+      if (!valido(d.s)) return json({ error: "sesión" }, 400);
+      const ses = await cajaPedir(env, "sesion:" + d.s, "/leer");
+      if (!ses.h || !(await igual(await sha256hex(String(d.secreto || "")), ses.h))) return json({ error: "clave" }, 401);
+      if (!ses.ig && !ses.wa) return json({ pendiente: true });
+      // El cliente (un negocio = un servidor): nuevo, o el que el servidor ya tiene
+      let cliente = d.cliente, clave = "";
+      if (cliente) {
+        const c = await cajaPedir(env, "cliente:" + cliente, "/leer");
+        if (!c.clave_h || !(await igual(await sha256hex(String(d.clave || "")), c.clave_h))) return json({ error: "cliente" }, 401);
+      } else {
+        cliente = azar(18); clave = azar(32);
+        await cajaPedir(env, "cliente:" + cliente, "/guardar", { clave_h: await sha256hex(clave), creado: Date.now() });
+      }
+      const rutas = [];
+      if (ses.wa) rutas.push("wa:" + ses.wa.phone_number_id);
+      if (ses.ig) for (const c of ses.ig.cuentas) rutas.push("ig:" + c.id);
+      for (const r of rutas) {  // lo que ya es de otro computador no se pisa
+        const antes = await env.RUTAS.get("ruta:" + r);
+        if (antes && antes !== cliente) return json({ error: "Ese número o esa cuenta ya está conectado a otro computador. Escríbele a JP." }, 409);
+      }
+      for (const r of rutas) await env.RUTAS.put("ruta:" + r, cliente);
+      // Lo entregado se borra de la sesión (los tokens no quedan aquí); la sesión sigue viva para lo que falte conectar.
+      const hechos = [...(ses.hechos || []), ...(ses.ig ? ses.ig.cuentas.map((c) => "@" + c.username) : []), ...(ses.wa ? [ses.wa.numero || "+"] : [])];
+      await cajaPedir(env, "sesion:" + d.s, "/borrar");
+      await cajaPedir(env, "sesion:" + d.s, "/guardar", { h: ses.h, creada: ses.creada, hechos });
+      return json({ cliente, clave, ig: ses.ig || null, wa: ses.wa || null, rutas });
+    }
+    if (p === "/conectar" || p === "/conectar/") return env.ASSETS.fetch(new Request(base + "/conectar/", request));
+  } catch (e) {
+    if (p === "/conectar/instagram" || p === "/conectar/vuelta") {
+      return Response.redirect(`${base}/conectar?error=${encodeURIComponent(e.message)}`, 302);
+    }
+    return json({ error: e.message }, 400);
+  }
+  return json({ error: "no existe" }, 404);
+}
+
+// ───────── el reparto ─────────
+// Un aviso de Meta ya verificado (el webhook es /meta del Worker el-taller). usados: los ids de mensajes que ya atendió
+// El Taller (sus códigos, lo que le llega a JP): no van a ningún computador.
+async function meta(env, d, usados, ctx) {
+  const ya = new Set(usados || []);
+  // Cada cliente recibe solo sus entradas: WhatsApp por phone_number_id, Instagram por el id de la cuenta.
+  const por = new Map(), rub = new Map();
+  const poner = (cliente, entrada) => { if (!por.has(cliente)) por.set(cliente, []); por.get(cliente).push(entrada); };
+  for (const e of d.entry || []) {
+    if (d.object === "whatsapp_business_account") {
+      for (const ch of e.changes || []) {
+        const pn = ch.value && ch.value.metadata && ch.value.metadata.phone_number_id;
+        if (env.RUBEN_PNID && pn === env.RUBEN_PNID) {  // Rubén: se reparte por quién escribe
+          for (const m of ch.value.messages || []) if (!ya.has(m.id)) await rubenRepartir(env, rub, e, ch, m, "wa");
+          continue;
+        }
+        const cliente = pn && (await env.RUTAS.get("ruta:wa:" + pn));
+        if (cliente) poner(cliente, { ...e, changes: [ch] });
+      }
+    } else if (d.object === "instagram") {
+      const cliente = await env.RUTAS.get("ruta:ig:" + e.id);
+      if (cliente) poner(cliente, e);
+    }
+  }
+  for (const [cliente, entry] of por) await cajaPedir(env, "cliente:" + cliente, "/meter", { object: d.object, entry });
+  await rubenEntregar(env, rub, ctx);
+}
+
+async function clienteOk(request, env, url) {  // ?c=<cliente> + Bearer <clave> → el cliente, o "" si no
+  const clave = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  const cliente = url.searchParams.get("c") || "";
+  if (!valido(cliente) || !clave) return "";
+  const c = await cajaPedir(env, "cliente:" + cliente, "/leer");
+  return c.clave_h && (await igual(await sha256hex(clave), c.clave_h)) ? cliente : "";
+}
+
+async function relay(request, env, url) {
+  const cliente = await clienteOk(request, env, url);
+  if (!cliente) return json({ error: "clave" }, 401);
+  const desde = Number(url.searchParams.get("desde") || 0) || 0;
+  return caja(env, "cliente:" + cliente).fetch(`https://caja/sacar?desde=${desde}&espera=25`);
+}
+
+// ───────── Rubén: el WhatsApp de El Taller, un número para todos los dueños ─────────
+// Cada dueño le escribe a Rubén (RUBEN_PNID) desde su WhatsApp personal, y el mensaje va a SU computador según quién
+// escribe (no según a qué número llega). El dueño queda atado a su computador cuando manda el código de pareo que ese
+// computador dejó aquí. Quien escribe sin estar atado (alguien que quiere saber de El Taller) va al computador de El
+// Taller (el último que se instaló con la cuenta RUBEN_CUENTA_PROPIA; antes de eso, RUBEN_CLIENTE_PROPIO). Los computadores nunca tienen el token de Rubén: responden por /ruben/enviar, y solo a
+// sus dueños.
+//   POST /ruben/alta  [Bearer <llave de su espacio>] {cliente?, clave?}  → {cliente, clave?, phone_number_id, numero}   sin llave: cualquiera (tope por IP)
+//   POST /ruben/codigo?c=   (Bearer <clave>) {codigo}                  su código de pareo (30 min, sirve una vez)
+//   POST /ruben/enviar?c=   (Bearer <clave>) {to, texto} | {leido}    texto a un dueño suyo · "leído + escribiendo…"
+//   GET  /ruben/media?c=&id=   (Bearer <clave>)                         un archivo que le llegó a él
+//   POST /ruben/archivo?c=&to=&nombre=   (Bearer <clave>, el archivo en el cuerpo)   un archivo a un dueño suyo (nunca a un lead)
+// El PIN del dueño (cambiar cómo funciona el sistema, no su negocio): vive aquí, nunca en su computador ni en el chat.
+//   POST /ruben/pin/pedir?c=   (Bearer <clave>) {resumen, to}  → {q, crear}   un pedido de PIN (15 min, sirve una vez). El enlace
+//        (con r) se lo manda Rubén directo al WhatsApp del dueño `to`: el computador nunca lo ve, así no puede crear ni poner el PIN.
+//   GET  /ruben/pin/estado?c=&q=   (Bearer <clave>)        → {estado: pendiente|ok|vencido}   "ok" se entrega una sola vez
+//   GET  /ruben/pin/ver?c=&r=      (la página /pin/)       → {resumen, crear, estado}
+//   POST /ruben/pin/crear {c, r, pin, pin2}  ·  POST /ruben/pin/probar {c, r, pin}   (la página /pin/, en el teléfono)
+// Secreto: RUBEN_WA_TOKEN (usuario del sistema con whatsapp_business_messaging). Vars: RUBEN_PNID, RUBEN_CLIENTE_PROPIO,
+// RUBEN_APAGADO_SEG (por defecto 90), RUBEN_PIN_SEG (vida de un pedido de PIN, por defecto 900). Las ataduras y los códigos viven en una sola caja ("ruben"): sin carreras.
+const CODIGO_PAREO = /^TALLER-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+const ARCHIVO_MAX = 40 << 20;  // lo que cabe en la memoria del Worker (WhatsApp deja documentos de hasta 100 MB)
+function waTipo(mime, n) {  // cómo lo muestra WhatsApp: lo que no cabe como foto/video/audio va como documento
+  if ((mime === "image/jpeg" || mime === "image/png") && n <= 5 << 20) return "image";
+  if ((mime === "video/mp4" || mime === "video/3gpp") && n <= 16 << 20) return "video";
+  if (mime.startsWith("audio/") && n <= 16 << 20) return "audio";
+  return "document";
+}
+const PIN_ITER = 100000;  // el máximo que deja Workers para PBKDF2
+const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+async function pinHash(pin, sal, iter = PIN_ITER) {
+  const k = await crypto.subtle.importKey("raw", enc.encode(pin), "PBKDF2", false, ["deriveBits"]);
+  return hex(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(sal), iterations: iter }, k, 256));
+}
+
+async function rubenRepartir(env, rub, e, ch, m, canal) {
+  if (!m.from) return;
+  const de = String(m.from).replace(/\D/g, "");
+  const texto = ((m.text && m.text.body) || "").replace(/\s+/g, "").toUpperCase();
+  const r = await cajaPedir(env, "ruben", "/ruben/ruta", { de, canal, codigo: CODIGO_PAREO.test(texto) ? texto : "" });
+  const cliente = r.cliente || r.propio || env.RUBEN_CLIENTE_PROPIO || "";
+  if (!cliente) return;
+  const v = ch.value || {};
+  const contactos = (v.contacts || []).filter((x) => String(x.wa_id || "").replace(/\D/g, "") === de);
+  if (!rub.has(cliente)) rub.set(cliente, { entry: [], ids: [], duenos: [], leads: [] });
+  const x = rub.get(cliente);
+  x.entry.push({ ...e, changes: [{ ...ch, value: { ...v, contacts: contactos, messages: [m] } }] });
+  x.ids.push(m.id, ...["image", "audio", "video", "document", "sticker"].map((t) => m[t] && m[t].id).filter(Boolean));
+  if (r.cliente) x.duenos.push(de);  // atado: es dueño (el aviso de apagado es solo para dueños)
+  else x.leads.push(de);  // no es dueño de nadie: le escribió a El Taller (su Rubén le puede contestar por 24 h)
+}
+
+async function rubenEntregar(env, rub, ctx) {
+  for (const [cliente, x] of rub) {
+    const r = await cajaPedir(env, "cliente:" + cliente, "/ruben/meter", { aviso: { object: "whatsapp_business_account", entry: x.entry }, ids: x.ids,
+      leads: x.leads, duenos: x.duenos, limite: Number(env.RUBEN_APAGADO_SEG || 90) * 1000 });
+    for (const de of r.avisar || []) ctx.waitUntil(avisarApagado(env, de, r.visto));
+  }
+}
+
+// El aviso de apagado (el mismo de la pasarela propia, os/servidor/pasarela): solo al dueño, una vez por apagón.
+async function avisarApagado(env, de, visto) {
+  const min = visto ? Math.max(1, Math.round((Date.now() - visto) / 60000)) : 0;
+  const cuando = !visto ? "todavía no se ha conectado" : min < 120 ? `no se conecta hace ${min} min` : `no se conecta hace ${Math.round(min / 60)} h`;
+  const texto = `Tu computador ${cuando}: puede estar apagado, dormido o sin internet. Tu mensaje quedó guardado y lo veo apenas vuelva. ` +
+    "Si no vuelve solo, revisa que esté prendido y enchufado.";
+  await rubenTexto(env, de, texto).catch(() => {});
+}
+
+// ───────── Rubén por Telegram (2026-11-21: Meta deshabilitó el WhatsApp de Rubén) ─────────
+// El mismo Rubén, otro canal. Quien le escribe al bot comparte su número con el botón de Telegram (contact.user_id ===
+// from.id: Telegram prueba que el número es suyo), y desde ahí sus mensajes entran al mismo reparto, convertidos al aviso
+// de WhatsApp que los computadores ya leen, con su número como remitente: el teléfono sigue siendo la identidad y ningún
+// computador cambia. Rubén contesta por donde le escribieron la última vez (can:<número> en la caja "ruben").
+//   POST /telegram   el webhook del bot (cabecera X-Telegram-Bot-Api-Secret-Token = RUBEN_TG_SECRETO)
+// Secretos: RUBEN_TG_TOKEN (el bot, de @BotFather), RUBEN_TG_SECRETO. Var de pruebas: TG_BASE.
+const PEDIR_NUMERO = { keyboard: [[{ text: "Compartir mi número", request_contact: true }]], resize_keyboard: true, one_time_keyboard: true };
+
+async function tg(env, metodo, cuerpo) {
+  const r = await fetch(`${env.TG_BASE || "https://api.telegram.org"}/bot${env.RUBEN_TG_TOKEN}/${metodo}`, cuerpo instanceof FormData
+    ? { method: "POST", body: cuerpo } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(cuerpo || {}) });
+  const j = await r.json().catch(() => ({}));
+  if (!j.ok) throw new Error("Telegram: " + (j.description || r.status));
+  return j.result;
+}
+
+async function tgChat(env, de) {  // el chat de Telegram de ese número, si es por ahí que le escribió la última vez
+  return env.RUBEN_TG_TOKEN ? (await cajaPedir(env, "ruben", "/ruben/tg", { que: "chat", de })).chat || "" : "";
+}
+
+// Un texto de Rubén a un número: por Telegram si ese número le habla por ahí, si no por WhatsApp.
+// RUBEN_WA = "0" (2026-11-24): Meta baneó el WhatsApp de El Taller el 21-nov por ser un asistente de IA (términos §4.7); un
+// segundo baneo puede ser para siempre. Rubén solo contesta por Telegram; lo que llega a ese número se lo pasa el-taller a JP.
+async function rubenTexto(env, de, texto, preview = false) {
+  const chat = await tgChat(env, de);
+  if (chat) {
+    const m = await tg(env, "sendMessage", { chat_id: chat, text: texto.slice(0, 4096), link_preview_options: { is_disabled: !preview } });
+    return { messages: [{ id: `tg:${chat}:${m.message_id}` }] };
+  }
+  if (env.RUBEN_WA === "0") throw new Error("Rubén ya no contesta por WhatsApp, solo por Telegram");
+  return graph(env, "POST", `${env.RUBEN_PNID}/messages`, env.RUBEN_WA_TOKEN,
+    { messaging_product: "whatsapp", to: de, type: "text", text: { body: texto.slice(0, 4096), preview_url: preview } });
+}
+
+function tgAMeta(msg, de) {  // un mensaje de Telegram → el mensaje de WhatsApp equivalente (ids de archivos: "tg:<file_id>")
+  const m = { from: de, id: `tg:${msg.chat.id}:${msg.message_id}`, timestamp: String(msg.date || Math.floor(Date.now() / 1000)) };
+  const f = (x, mime, extra = {}) => ({ id: "tg:" + x.file_id, mime_type: x.mime_type || mime, ...extra, ...(msg.caption ? { caption: msg.caption } : {}) });
+  if (msg.text) return { ...m, type: "text", text: { body: msg.text } };
+  if (msg.photo && msg.photo.length) return { ...m, type: "image", image: f(msg.photo[msg.photo.length - 1], "image/jpeg") };
+  if (msg.voice) return { ...m, type: "audio", audio: f(msg.voice, "audio/ogg", { voice: true }) };
+  if (msg.audio) return { ...m, type: "audio", audio: f(msg.audio, "audio/mpeg") };
+  if (msg.video || msg.video_note) return { ...m, type: "video", video: f(msg.video || msg.video_note, "video/mp4") };
+  if (msg.document) return { ...m, type: "document", document: f(msg.document, "application/octet-stream", { filename: msg.document.file_name || "" }) };
+  if (msg.sticker) return { ...m, type: "sticker", sticker: f(msg.sticker, "image/webp") };
+  if (msg.location) return { ...m, type: "location", location: { latitude: msg.location.latitude, longitude: msg.location.longitude } };
+  return null;
+}
+
+async function telegram(request, env, ctx) {
+  if (!env.RUBEN_TG_TOKEN || !env.RUBEN_TG_SECRETO || !env.RUBEN_PNID) return new Response("no", { status: 404 });
+  if (request.method !== "POST") return new Response("no", { status: 405 });
+  if (!(await igual(request.headers.get("x-telegram-bot-api-secret-token") || "", env.RUBEN_TG_SECRETO))) return new Response("no", { status: 403 });
+  const msg = (await request.json().catch(() => ({}))).message;
+  if (!msg || !msg.from || msg.from.is_bot || !msg.chat || msg.chat.type !== "private") return new Response("ok");
+  const uid = String(msg.from.id), chat = String(msg.chat.id);
+  try {
+    if (msg.contact) {
+      const de = String(msg.contact.phone_number || "").replace(/\D/g, "");
+      const suyo = !!de && String(msg.contact.user_id || "") === uid && !msg.forward_origin;
+      if (suyo) await cajaPedir(env, "ruben", "/ruben/tg", { que: "atar", uid, chat, de });
+      await tg(env, "sendMessage", suyo
+        ? { chat_id: chat, text: "Listo, ya sé quién eres ✓ Escríbeme cuando quieras.", reply_markup: { remove_keyboard: true } }
+        : { chat_id: chat, text: "Ese no es tu número. Toca el botón de abajo para compartir el tuyo.", reply_markup: PEDIR_NUMERO });
+      return new Response("ok");
+    }
+    const de = (await cajaPedir(env, "ruben", "/ruben/tg", { que: "de", uid })).de;
+    if (!de) {
+      await tg(env, "sendMessage", { chat_id: chat, reply_markup: PEDIR_NUMERO,
+        text: "Hola, soy Rubén, la IA de El Taller. Para saber quién eres, comparte tu número con el botón de abajo." });
+      return new Response("ok");
+    }
+    if (/^\/start\b/.test(msg.text || "")) {
+      await tg(env, "sendMessage", { chat_id: chat, text: "Aquí estoy. Escríbeme o mándame un audio." });
+      return new Response("ok");
+    }
+    const m = tgAMeta(msg, de);
+    if (!m) return new Response("ok");
+    const nombre = [msg.from.first_name, msg.from.last_name].filter(Boolean).join(" ");
+    const ch = { field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: env.RUBEN_PNID, display_phone_number: "telegram" },
+      contacts: [{ wa_id: de, profile: { name: nombre } }] } };
+    const rub = new Map();
+    await rubenRepartir(env, rub, { id: "telegram", changes: [ch] }, ch, m, "tg");
+    await rubenEntregar(env, rub, ctx);
+  } catch (e) {
+    console.log("telegram", e && e.message);
+  }
+  return new Response("ok");
+}
+
+async function tgArchivo(env, chat, datos, mime, nombre) {
+  const tipo = waTipo(mime, datos.byteLength);
+  const [metodo, campo] = tipo === "image" ? ["sendPhoto", "photo"] : tipo === "video" ? ["sendVideo", "video"] : ["sendDocument", "document"];
+  const f = new FormData();
+  f.append("chat_id", chat);
+  f.append(campo, new Blob([datos], { type: mime }), nombre);
+  const m = await tg(env, metodo, f);
+  return { messages: [{ id: `tg:${chat}:${m.message_id}` }] };
+}
+
+async function ruben(request, env, url) {
+  const p = url.pathname;
+  if (!env.RUBEN_PNID || !env.RUBEN_WA_TOKEN) return json({ error: "Rubén todavía no está en la API de WhatsApp" }, 404);
+  try {
+    if (p === "/ruben/alta" && request.method === "POST") {
+      // La llave de su espacio en El Taller (eltallerconjp): la revisa el Worker el-taller (TALLER.llave → {id, telefono} | null)
+      const llave = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      const cuenta = llave && env.TALLER ? await env.TALLER.llave(llave) : null;
+      if (llave && env.TALLER && !cuenta) return json({ error: "llave" }, 401);
+      // Sin llave (JP, 2026-11-26: "cualquiera pega la línea"): un computador nuevo se suma igual. Su dueño queda atado
+      // cuando le manda al bot el código de pareo de ese computador. Tope por IP para que nadie llene la caja.
+      if (!cuenta) {
+        const ip = request.headers.get("cf-connecting-ip") || "sin-ip", hora = Math.floor(Date.now() / 3600e3);
+        const t = await cajaPedir(env, "alta:" + ip, "/leer");
+        const n = t.hora === hora ? (t.n || 0) + 1 : 1;
+        if (n > Number(env.RUBEN_ALTAS_HORA || 10)) return json({ error: "Demasiadas instalaciones desde aquí en una hora. Prueba más tarde." }, 429);
+        await cajaPedir(env, "alta:" + ip, "/guardar", { hora, n });
+      }
+      const d = await request.json().catch(() => ({}));
+      let cliente = "", clave = "";
+      if (valido(d.cliente || "") && d.clave) {  // el computador ya tiene su cliente (Instagram por El Taller): sigue el mismo
+        const c = await cajaPedir(env, "cliente:" + d.cliente, "/leer");
+        if (c.clave_h && (await igual(await sha256hex(String(d.clave)), c.clave_h))) cliente = d.cliente;
+      }
+      if (!cliente) {
+        cliente = azar(18); clave = azar(32);
+        await cajaPedir(env, "cliente:" + cliente, "/guardar", { clave_h: await sha256hex(clave), creado: Date.now() });
+      }
+      await cajaPedir(env, "cliente:" + cliente, "/guardar", { ruben: true, cuenta: cuenta ? cuenta.id : "" });
+      // si el código de instalación se lo mandó Rubén por WhatsApp, ese teléfono ya probó que es suyo: queda atado sin código de pareo
+      const dueno = (cuenta && cuenta.telefono) || "";
+      if (dueno) await cajaPedir(env, "ruben", "/ruben/atar", { de: dueno, cliente });
+      // el computador que se instala con la cuenta de El Taller pasa a ser el de El Taller: le llegan los que escriben sin ser dueños
+      if (env.RUBEN_CUENTA_PROPIA && cuenta && cuenta.id === env.RUBEN_CUENTA_PROPIA && dueno) await cajaPedir(env, "ruben", "/ruben/propio", { cliente });
+      return json({ cliente, clave, phone_number_id: env.RUBEN_PNID, numero: env.ELTALLER_WA ? "+" + env.ELTALLER_WA : "", nombre: "Rubén", dueno });
+    }
+    if (p === "/ruben/pin/ver" || ((p === "/ruben/pin/crear" || p === "/ruben/pin/probar") && request.method === "POST")) {
+      // la página del PIN: el pedido (r) es la llave; el PIN va en el cuerpo y nunca vuelve en una respuesta
+      const d = p === "/ruben/pin/ver" ? { c: url.searchParams.get("c"), r: url.searchParams.get("r") } : await request.json().catch(() => ({}));
+      if (!valido(d.c || "") || !valido(d.r || "")) return json({ error: "Este enlace no es válido" }, 400);
+      const r = await cajaPedir(env, "cliente:" + d.c, p, { r: d.r, pin: d.pin, pin2: d.pin2 });
+      return json(r, r.error ? 400 : 200);
+    }
+    const cliente = await clienteOk(request, env, url);
+    if (!cliente) return json({ error: "clave" }, 401);
+    if (!(await cajaPedir(env, "cliente:" + cliente, "/leer")).ruben) return json({ error: "este computador no está con Rubén" }, 403);
+    if (p === "/ruben/pin/pedir" && request.method === "POST") {
+      const d = await request.json().catch(() => ({}));
+      const resumen = String(d.resumen || "").replace(/\s+/g, " ").trim().slice(0, 300);
+      if (!resumen) return json({ error: "falta el resumen" }, 400);
+      const a = String(d.to || "").replace(/\D/g, "");
+      if (!a || (await cajaPedir(env, "ruben", "/ruben/ruta", { de: a })).cliente !== cliente) return json({ error: "ese número no es dueño de este computador" }, 403);
+      const r = await cajaPedir(env, "cliente:" + cliente, "/ruben/pin/pedir", { resumen, vida: Number(env.RUBEN_PIN_SEG || 900) * 1000 });
+      const enlace = `${url.origin}/pin/?c=${encodeURIComponent(cliente)}&r=${encodeURIComponent(r.r)}`;
+      const texto = r.crear
+        ? `Para cambiar cómo funciona el sistema te pido un PIN, que vive en la web de El Taller y solo sabes tú. Créalo aquí (sirve una vez, 15 min):\n${enlace}\n\nApenas lo crees, sigo con: «${resumen}».`
+        : `Para cambiar el sistema, pon tu PIN aquí (15 min):\n${enlace}\n\nApenas lo pongas, sigo con: «${resumen}».`;
+      await rubenTexto(env, a, texto);
+      return json({ q: r.q, crear: r.crear });
+    }
+    if (p === "/ruben/pin/estado") return json(await cajaPedir(env, "cliente:" + cliente, "/ruben/pin/estado", { q: url.searchParams.get("q") || "" }));
+    if (p === "/ruben/codigo" && request.method === "POST") {
+      const codigo = String((await request.json().catch(() => ({}))).codigo || "").replace(/\s+/g, "").toUpperCase();
+      if (!CODIGO_PAREO.test(codigo)) return json({ error: "código" }, 400);
+      return json(await cajaPedir(env, "ruben", "/ruben/codigo", { codigo, cliente }));
+    }
+    if (p === "/ruben/enviar" && request.method === "POST") {
+      const d = await request.json().catch(() => ({}));
+      if (d.leido) {  // "leído" + "escribiendo…" de un mensaje que le llegó a él
+        if (!(await cajaPedir(env, "cliente:" + cliente, "/ruben/tiene", { id: String(d.leido) })).ok) return json({ error: "no es tuyo" }, 403);
+        const t = String(d.leido).match(/^tg:(-?\d+):\d+$/);  // Telegram no tiene "leído" para bots: solo "escribiendo…"
+        if (t) return json(await tg(env, "sendChatAction", { chat_id: t[1], action: "typing" }));
+        return json(await graph(env, "POST", `${env.RUBEN_PNID}/messages`, env.RUBEN_WA_TOKEN,
+          { messaging_product: "whatsapp", status: "read", message_id: String(d.leido), typing_indicator: { type: "text" } }));
+      }
+      const a = String(d.to || "").replace(/\D/g, "");
+      if (!a || typeof d.texto !== "string" || !d.texto.trim()) return json({ error: "falta to o texto" }, 400);
+      // A sus dueños, siempre. El computador de El Taller además contesta a quien le escribió en las últimas 24 h (la
+      // ventana de Meta): Rubén nunca le escribe primero a nadie.
+      const ru = await cajaPedir(env, "ruben", "/ruben/ruta", { de: a });
+      const dueno = ru.cliente === cliente;
+      const lead = !dueno && cliente === (ru.propio || env.RUBEN_CLIENTE_PROPIO) && (await cajaPedir(env, "cliente:" + cliente, "/ruben/lead", { de: a })).ok;
+      if (!dueno && !lead) return json({ error: "ese número no es dueño de este computador" }, 403);
+      return json(await rubenTexto(env, a, d.texto));
+    }
+    if (p === "/ruben/archivo" && request.method === "POST") {
+      // solo a un dueño de este computador: a quien escribe sin ser dueño (un lead) nunca le llegan archivos
+      const a = String(url.searchParams.get("to") || "").replace(/\D/g, "");
+      if (!a || (await cajaPedir(env, "ruben", "/ruben/ruta", { de: a })).cliente !== cliente) return json({ error: "ese número no es dueño de este computador" }, 403);
+      if (Number(request.headers.get("content-length") || 0) > ARCHIVO_MAX) return json({ error: `pesa más de ${ARCHIVO_MAX >> 20} MB` }, 413);
+      const datos = await request.arrayBuffer();
+      if (!datos.byteLength) return json({ error: "el archivo llegó vacío" }, 400);
+      if (datos.byteLength > ARCHIVO_MAX) return json({ error: `pesa más de ${ARCHIVO_MAX >> 20} MB` }, 413);
+      const mime = (request.headers.get("content-type") || "application/octet-stream").split(";")[0].trim();
+      const nombre = String(url.searchParams.get("nombre") || "").replace(/[\x00-\x1f"\\/]+/g, "").slice(0, 120) || "archivo";
+      const chat = await tgChat(env, a);
+      if (chat) return json(await tgArchivo(env, chat, datos, mime, nombre));
+      const f = new FormData();
+      f.append("messaging_product", "whatsapp");
+      f.append("type", mime);
+      f.append("file", new Blob([datos], { type: mime }), nombre);
+      const r = await fetch(`${env.GRAPH_BASE || "https://graph.facebook.com"}/${env.GRAPH_VERSION || "v27.0"}/${env.RUBEN_PNID}/media`,
+        { method: "POST", headers: { authorization: "Bearer " + env.RUBEN_WA_TOKEN }, body: f });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.id) return json({ error: (j.error && j.error.message) || "Meta no aceptó el archivo (" + r.status + ")" }, 502);
+      const tipo = waTipo(mime, datos.byteLength);
+      return json(await graph(env, "POST", `${env.RUBEN_PNID}/messages`, env.RUBEN_WA_TOKEN,
+        { messaging_product: "whatsapp", to: a, type: tipo, [tipo]: { id: j.id, ...(tipo === "document" ? { filename: nombre } : {}) } }));
+    }
+    if (p === "/ruben/media") {
+      const id = url.searchParams.get("id") || "";
+      if (!(await cajaPedir(env, "cliente:" + cliente, "/ruben/tiene", { id })).ok) return json({ error: "no es tuyo" }, 403);
+      if (id.startsWith("tg:")) {  // Telegram deja bajar hasta 20 MB por bot
+        const fl = await tg(env, "getFile", { file_id: id.slice(3) });
+        const r = await fetch(`${env.TG_BASE || "https://api.telegram.org"}/file/bot${env.RUBEN_TG_TOKEN}/${fl.file_path}`);
+        if (!r.ok) return json({ error: "Telegram no entregó el archivo (" + r.status + ")" }, 502);
+        return new Response(r.body, { headers: { "content-type": r.headers.get("content-type") || "application/octet-stream",
+          ...(fl.file_size ? { "x-tamano": String(fl.file_size) } : {}) } });
+      }
+      const j = await graph(env, "GET", encodeURIComponent(id), env.RUBEN_WA_TOKEN);
+      const r = await fetch(j.url, { headers: { authorization: "Bearer " + env.RUBEN_WA_TOKEN } });
+      if (!r.ok) return json({ error: "Meta no entregó el archivo (" + r.status + ")" }, 502);
+      return new Response(r.body, { headers: { "content-type": j.mime_type || r.headers.get("content-type") || "application/octet-stream",
+        ...(j.file_size ? { "x-tamano": String(j.file_size) } : {}) } });
+    }
+  } catch (e) {
+    return json({ error: e.message }, 502);
+  }
+  return json({ error: "no existe" }, 404);
+}
+
+export default class Reparto extends WorkerEntrypoint {
+  async fetch(request) {
+    const env = this.env, ctx = this.ctx, url = new URL(request.url), p = url.pathname;
+    if (p === "/telegram") return telegram(request, env, ctx);
+    if (p === "/relay") return relay(request, env, url);
+    if (p.startsWith("/ruben/")) return ruben(request, env, url);
+    if (p === "/conectar" || p.startsWith("/conectar/")) return conectar(request, env, url);
+    if (p === "/pin" || p.startsWith("/pin/")) return env.ASSETS.fetch(new Request(url.origin + "/pin/", request));
+    if (p === "/") return Response.redirect("https://eltallerderuben.cl/", 302);
+    return json({ error: "no existe" }, 404);
+  }
+  // RPC del Worker el-taller (service binding RUBEN)
+  async meta(aviso, usados) { await meta(this.env, aviso, usados, this.ctx); }
+  async texto(de, texto, preview = false) { return rubenTexto(this.env, de, texto, preview); }
+}
+
+// ───────── la caja: un Durable Object por sesión y por cliente (datos + cola de avisos) ─────────
+export class Caja {
+  constructor(state) { this.state = state; this.esperando = []; }
+  async meter(aviso) {
+    const st = this.state.storage;
+    const seq = ((await st.get("seq")) || 0) + 1;
+    await st.put({ seq, ["ev:" + String(seq).padStart(12, "0")]: aviso });
+    const viejos = await st.list({ prefix: "ev:", end: "ev:" + String(Math.max(0, seq - 1000)).padStart(12, "0") });
+    if (viejos.size) await st.delete([...viejos.keys()]);
+    const despierto = this.esperando.length > 0;
+    const w = this.esperando; this.esperando = []; w.forEach((f) => f());
+    return { seq, despierto };
+  }
+  async pin(que, d) {
+    const st = this.state.storage, ya = Date.now();
+    if (que === "pedir") {  // uno vivo a la vez: el anterior muere
+      const antes = await st.get("pr_vivo");
+      if (antes) await st.delete("pr:" + antes);
+      const r = azar(24), q = azar(18), crear = !(await st.get("pin"));
+      await st.put({ ["pr:" + r]: { resumen: d.resumen, crear, vence: ya + d.vida, intentos: 0, estado: "pendiente", q }, ["pq:" + q]: r, pr_vivo: r });
+      return { r, q, crear };
+    }
+    if (que === "estado") d = { r: (typeof d.q === "string" && d.q && (await st.get("pq:" + d.q))) || "" };  // el computador pregunta con q, nunca con r
+    const pr = typeof d.r === "string" && d.r ? await st.get("pr:" + d.r) : null;
+    const vivo = pr && pr.estado === "pendiente" && ya < pr.vence;
+    if (que === "estado") {
+      if (pr && pr.estado === "ok") { await st.delete(["pr:" + d.r, "pq:" + pr.q]); return { estado: "ok" }; }  // se entrega una vez
+      return { estado: vivo ? "pendiente" : "vencido" };
+    }
+    if (que === "ver") return pr ? { resumen: pr.resumen, crear: pr.crear, estado: vivo ? "pendiente" : pr.estado === "ok" ? "ok" : "vencido" } : { error: "Este enlace no existe" };
+    if (!vivo) return { error: "Este enlace venció o ya se usó. Pídele a Rubén uno nuevo." };
+    const pin = String(d.pin || "");
+    if (!/^\d{6,12}$/.test(pin)) return { error: "El PIN son de 6 a 12 números" };
+    if (que === "crear") {
+      if (!pr.crear || (await st.get("pin"))) return { error: "Ya tienes un PIN: este enlace es para ponerlo, no para crearlo" };
+      if (pin !== String(d.pin2 || "")) return { error: "Los dos PIN no son iguales" };
+      const sal = azar(16);
+      await st.put({ pin: { sal, hash: await pinHash(pin, sal), iter: PIN_ITER }, ["pr:" + d.r]: { ...pr, estado: "ok" } });
+      return { ok: true };
+    }
+    if (que === "probar") {
+      const guardado = await st.get("pin");
+      if (!guardado) return { error: "Todavía no tienes PIN" };
+      if ((await st.get("pin_bloqueo") || 0) > ya) return { error: "Demasiados intentos: el PIN queda bloqueado una hora" };
+      if (await igual(await pinHash(pin, guardado.sal, guardado.iter), guardado.hash)) {
+        await st.put("pr:" + d.r, { ...pr, estado: "ok" });
+        return { ok: true };
+      }
+      const fallos = ((await st.get("pin_fallos")) || []).filter((t) => ya - t < 3600e3).concat(ya);
+      const intentos = pr.intentos + 1;
+      await st.put({ pin_fallos: fallos, ["pr:" + d.r]: { ...pr, intentos, estado: intentos >= 5 ? "muerto" : "pendiente" } });
+      if (fallos.length >= 10) { await st.put("pin_bloqueo", ya + 3600e3); return { error: "Demasiados intentos: el PIN queda bloqueado una hora" }; }
+      return { error: intentos >= 5 ? "PIN incorrecto. Este enlace ya no sirve: pídele a Rubén uno nuevo." : `PIN incorrecto (te quedan ${5 - intentos})` };
+    }
+    return { error: "no existe" };
+  }
+  async fetch(request) {
+    const url = new URL(request.url), st = this.state.storage;
+    if (url.pathname === "/leer") return Response.json((await st.get("datos")) || {});
+    if (url.pathname === "/guardar") {
+      const nuevo = await request.json();
+      await st.put("datos", { ...((await st.get("datos")) || {}), ...nuevo });
+      return Response.json({ ok: true });
+    }
+    if (url.pathname === "/borrar") { await st.delete("datos"); return Response.json({ ok: true }); }
+    if (url.pathname === "/meter") return Response.json({ ok: true, seq: (await this.meter(await request.json())).seq });
+    // Rubén, en la caja "ruben": quién es dueño de qué computador (de:<número>) y los códigos de pareo vivos (cod:<código>)
+    if (url.pathname === "/ruben/ruta") {
+      const { de, codigo, canal } = await request.json();
+      if (canal && (await st.get("can:" + de)) !== canal) await st.put("can:" + de, canal);  // por dónde le escribió la última vez
+      const k = codigo && (await st.get("cod:" + codigo));
+      if (k && Date.now() < k.vence) {  // manda el código de un computador: desde ahora es su dueño (sirve una vez)
+        await st.delete(["cod:" + codigo, "codc:" + k.c]);
+        await st.put("de:" + de, k.c);
+        return Response.json({ cliente: k.c, atado: true, propio: (await st.get("propio")) || "" });
+      }
+      return Response.json({ cliente: (await st.get("de:" + de)) || "", propio: (await st.get("propio")) || "" });
+    }
+    if (url.pathname === "/ruben/tg") {  // Telegram: el número que compartió cada usuario (tgu:<id>) y el chat de cada número (tgc:<número>)
+      const d = await request.json();
+      if (d.que === "atar") {
+        const antes = await st.get("tgu:" + d.uid);
+        if (antes && antes !== d.de) await st.delete("tgc:" + antes);
+        await st.put({ ["tgu:" + d.uid]: d.de, ["tgc:" + d.de]: d.chat, ["can:" + d.de]: "tg" });
+        return Response.json({ ok: true });
+      }
+      if (d.que === "de") return Response.json({ de: (await st.get("tgu:" + d.uid)) || "" });
+      if (d.que === "chat") return Response.json({ chat: (await st.get("can:" + d.de)) === "tg" ? (await st.get("tgc:" + d.de)) || "" : "" });
+      return Response.json({ error: "no existe" }, { status: 404 });
+    }
+    if (url.pathname === "/ruben/propio") {  // el computador de El Taller (reemplaza a RUBEN_CLIENTE_PROPIO)
+      await st.put("propio", (await request.json()).cliente);
+      return Response.json({ ok: true });
+    }
+    if (url.pathname === "/ruben/atar") {  // el teléfono que recibió el código de instalación: dueño de ese computador
+      const { de, cliente } = await request.json();
+      await st.put("de:" + de, cliente);
+      return Response.json({ ok: true });
+    }
+    if (url.pathname === "/ruben/codigo") {
+      const { codigo, cliente } = await request.json();
+      const otro = await st.get("cod:" + codigo);
+      if (otro && otro.c !== cliente && Date.now() < otro.vence) return Response.json({ error: "código" }, { status: 409 });
+      const antes = await st.get("codc:" + cliente);  // un computador tiene un código vivo a la vez
+      if (antes) await st.delete("cod:" + antes);
+      await st.put({ ["cod:" + codigo]: { c: cliente, vence: Date.now() + SESION_TTL }, ["codc:" + cliente]: codigo });
+      return Response.json({ ok: true });
+    }
+    // Rubén, en la caja de cada cliente: sus avisos + los ids que le llegaron (para "leído" y archivos) + el aviso de apagado
+    if (url.pathname === "/ruben/meter") {
+      const { aviso, ids, duenos, leads, limite } = await request.json();
+      const { seq, despierto } = await this.meter(aviso);
+      const mios = (await st.get("ids")) || {}, ya = Date.now();
+      for (const id of ids || []) mios[id] = ya;
+      for (const [id, t] of Object.entries(mios)) if (ya - t > 7 * 864e5) delete mios[id];
+      await st.put("ids", mios);
+      if ((leads || []).length) {
+        const ld = (await st.get("leads")) || {};
+        for (const de of leads) ld[de] = ya;
+        for (const [de, t] of Object.entries(ld)) if (ya - t > 864e5) delete ld[de];
+        await st.put("leads", ld);
+      }
+      const visto = (await st.get("visto")) || 0;
+      let avisar = [];
+      if (!despierto && ya - visto > limite && !(await st.get("avisado")) && (duenos || []).length) {
+        avisar = [...new Set(duenos)];
+        await st.put("avisado", true);
+      }
+      return Response.json({ ok: true, seq, visto, avisar });
+    }
+    if (url.pathname === "/ruben/lead") {  // ¿este número le escribió en las últimas 24 h?
+      const { de } = await request.json();
+      const t = ((await st.get("leads")) || {})[de];
+      return Response.json({ ok: !!(t && Date.now() - t < 864e5) });
+    }
+    // El PIN del dueño, en la caja de su cliente: pin {sal, hash, iter} · pr:<r> los pedidos · fallos (última hora) · bloqueo
+    if (url.pathname.startsWith("/ruben/pin/")) return Response.json(await this.pin(url.pathname.slice(11), await request.json()));
+    if (url.pathname === "/ruben/tiene") {
+      const { id } = await request.json();
+      return Response.json({ ok: !!(id && ((await st.get("ids")) || {})[id]) });
+    }
+    if (url.pathname === "/sacar") {
+      await st.put({ visto: Date.now(), avisado: false });  // el computador está aquí
+      const desde = Number(url.searchParams.get("desde") || 0);
+      const espera = Math.min(25, Number(url.searchParams.get("espera") || 0)) * 1000;
+      const leer = async () => {
+        const ev = await st.list({ prefix: "ev:", start: "ev:" + String(desde + 1).padStart(12, "0"), limit: 100 });
+        if (desde > 0) {  // lo que el servidor ya recibió se borra
+          const vistos = await st.list({ prefix: "ev:", end: "ev:" + String(desde + 1).padStart(12, "0") });
+          if (vistos.size) await st.delete([...vistos.keys()]);
+        }
+        return [...ev.entries()].map(([k, v]) => ({ seq: Number(k.slice(3)), aviso: v }));
+      };
+      let ev = await leer();
+      if (!ev.length && espera) {
+        await new Promise((ok) => { const t = setTimeout(ok, espera); this.esperando.push(() => { clearTimeout(t); ok(); }); });
+        ev = await leer();
+        await st.put("visto", Date.now());
+      }
+      return Response.json({ eventos: ev, seq: (await st.get("seq")) || 0 });
+    }
+    return new Response("no", { status: 404 });
+  }
+}

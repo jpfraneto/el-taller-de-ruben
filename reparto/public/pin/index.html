@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="es-CL">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>El Taller · Tu PIN</title>
+<meta name="robots" content="noindex" />
+<meta name="referrer" content="no-referrer" />
+<meta name="theme-color" content="#0c0b0a" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c0b0a'/%3E%3Ctext x='31' y='43' text-anchor='middle' font-family='Georgia,serif' font-style='italic' font-size='32' fill='%23ffffff'%3Ejp%3C/text%3E%3Ccircle cx='50' cy='42' r='3.5' fill='%23FFD23F'/%3E%3C/svg%3E" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@800;900&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  :root { --bg: #0c0b0a; --panel: #151412; --ink: #fff; --mute: rgba(255,255,255,.66); --dim: rgba(255,255,255,.42); --line: rgba(255,255,255,.13);
+    --y: #ffd23f; --wa: #25d366;
+    --head: "Inter Tight", "Inter", system-ui, sans-serif; --sans: "Inter", system-ui, -apple-system, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100svh; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); font: 17px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+  main { flex: 1; width: 100%; max-width: 520px; margin: 0 auto; padding: 40px 16px 32px; }
+  .kicker { font: 700 12px var(--sans); letter-spacing: .2em; text-transform: uppercase; color: var(--y); }
+  h1 { font: 900 clamp(34px, 9vw, 46px)/.95 var(--head); letter-spacing: -.03em; text-transform: uppercase; margin: 12px 0 14px; }
+  h1 span { color: var(--y); }
+  p { color: var(--mute); margin: 0 0 22px; }
+  .pedido { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin: 0 0 22px; font-weight: 600; }
+  .pedido small { display: block; font: 700 11px var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--dim); margin-bottom: 4px; }
+  label { display: block; font: 600 14px var(--sans); color: var(--mute); margin: 0 0 6px; }
+  input { width: 100%; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin: 0 0 16px;
+    font: 800 26px var(--head); letter-spacing: .3em; text-align: center; }
+  input:focus { outline: 2px solid var(--y); outline-offset: 1px; }
+  .btn { display: flex; align-items: center; justify-content: center; width: 100%; border: 0; border-radius: 16px; padding: 18px 20px; margin: 4px 0 12px;
+    font: 800 19px var(--head); cursor: pointer; background: var(--y); color: #0c0b0a; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .msg { font-size: 15px; margin: 10px 0 0; min-height: 1.5em; } .msg.error { color: #ff8a65; } .msg.bien { color: var(--wa); }
+  .nota { font-size: 14px; color: var(--dim); margin-top: 26px; }
+  .hecho { display: block; text-align: center; padding: 14px 16px 18px; font: 600 12px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); text-decoration: none; border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<main>
+  <div class="kicker">El Taller · tu PIN</div>
+  <h1 id="titulo">Solo <span>tú.</span></h1>
+  <p id="intro">Rubén quiere cambiar cómo funciona el sistema. Eso necesita tu PIN: vive aquí, no en el chat ni en el computador.</p>
+  <div class="pedido" id="pedido" hidden><small>Lo que va a hacer</small><span id="resumen"></span></div>
+  <form id="form" hidden autocomplete="off">
+    <label for="pin" id="lpin">Tu PIN</label>
+    <input id="pin" type="password" inputmode="numeric" pattern="[0-9]*" minlength="6" maxlength="12" autocomplete="off" required />
+    <div id="otra" hidden>
+      <label for="pin2">Otra vez, para estar seguros</label>
+      <input id="pin2" type="password" inputmode="numeric" pattern="[0-9]*" minlength="6" maxlength="12" autocomplete="off" />
+    </div>
+    <button class="btn" id="boton" type="submit">Listo</button>
+  </form>
+  <div class="msg" id="msg"></div>
+  <p class="nota" id="nota" hidden>De 6 a 12 números. Elige uno que no uses en otra parte y que no le hayas dicho a nadie. Rubén nunca te lo va a pedir por WhatsApp.</p>
+</main>
+<a class="hecho" href="https://jpfraneto.com">hecho por jp en puerto varas</a>
+
+<script>
+(function () {
+  var q = new URLSearchParams(location.search), c = q.get("c") || "", r = q.get("r") || "";
+  var $ = function (id) { return document.getElementById(id); };
+  function msg(t, tipo) { $("msg").textContent = t || ""; $("msg").className = "msg " + (tipo || ""); }
+  function fin(t) { $("form").hidden = true; $("nota").hidden = true; msg(t, "bien"); }
+  if (!c || !r) { $("intro").textContent = "Este enlace te lo manda Rubén por WhatsApp cuando lo necesita."; return; }
+  var crear = false;
+  fetch("/ruben/pin/ver?c=" + encodeURIComponent(c) + "&r=" + encodeURIComponent(r)).then(function (x) { return x.json(); }).then(function (e) {
+    if (e.error) { $("intro").textContent = e.error; return; }
+    $("resumen").textContent = e.resumen || ""; $("pedido").hidden = false;
+    if (e.estado === "ok") { fin("Listo: Rubén ya sigue con esto. Puedes cerrar esta página."); return; }
+    if (e.estado !== "pendiente") { $("intro").textContent = "Este enlace venció o ya se usó. Si todavía quieres el cambio, pídeselo de nuevo a Rubén."; return; }
+    crear = !!e.crear;
+    if (crear) {
+      $("titulo").innerHTML = "Crea tu <span>PIN.</span>";
+      $("intro").textContent = "Es la primera vez. Este PIN es lo que deja a Rubén cambiar cómo funciona el sistema: solo tú lo sabes.";
+      $("lpin").textContent = "Tu PIN nuevo"; $("otra").hidden = false; $("pin2").required = true; $("boton").textContent = "Crear mi PIN";
+    }
+    $("form").hidden = false; $("nota").hidden = false; $("pin").focus();
+  }).catch(function () { msg("No pude abrir el pedido. Revisa tu internet y recarga.", "error"); });
+
+  $("form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var pin = $("pin").value, pin2 = $("pin2").value;
+    if (!/^\d{6,12}$/.test(pin)) { msg("El PIN son de 6 a 12 números.", "error"); return; }
+    if (crear && pin !== pin2) { msg("Los dos PIN no son iguales.", "error"); return; }
+    $("boton").disabled = true; msg("Revisando…");
+    fetch(crear ? "/ruben/pin/crear" : "/ruben/pin/probar", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify(crear ? { c: c, r: r, pin: pin, pin2: pin2 } : { c: c, r: r, pin: pin }) })
+      .then(function (x) { return x.json(); }).then(function (j) {
+        $("pin").value = ""; $("pin2").value = ""; $("boton").disabled = false;
+        if (j.ok) fin(crear ? "PIN creado. Rubén ya sigue con esto: te escribe por WhatsApp." : "Listo. Rubén ya sigue con esto: te escribe por WhatsApp.");
+        else msg(j.error || "No resultó. Prueba de nuevo.", "error");
+      }).catch(function () { $("boton").disabled = false; msg("No pude enviarlo. Revisa tu internet.", "error"); });
+  });
+})();
+</script>
+</body>
+</html>

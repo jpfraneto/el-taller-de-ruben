@@ -16,7 +16,7 @@ la misma línea como root.
 ## Cómo funciona
 
 ```
-tu teléfono ──Telegram──▶ @elgalponderubenbot ──▶ el reparto (Cloudflare) ──▶ tu computador
+tu teléfono ──Telegram──▶ @elgalponderubenbot ──▶ el reparto (reparto/) ────▶ tu computador
                                                     │ ¿es el dueño de ese         │ taller.py: la cola, la caja
                                                     │ computador? si no, nada     ▼
                                                     │                     tu IA (Claude Code o Codex, con TU cuenta)
@@ -50,6 +50,7 @@ de todo. Si no lo tienes, Rubén te entrevista el primer día y lo escribe conti
 | `plantilla/` | la carpeta de un negocio recién nacido: su memoria (`negocio/`) y sus skills |
 | `reels/` | los reels en tu computador |
 | `puerta/` | eltallerderuben.cl: la página y desde donde se baja Rubén (`publicar.sh` deja ahí el paquete firmado) |
+| `reparto/` | reparto.eltallerderuben.cl, un Worker de Cloudflare: le lleva a cada computador los mensajes de su dueño (`/relay`), el bot de Telegram, los códigos de pareo, el PIN y conectar con Meta. `cd reparto && npx wrangler deploy` |
 | `docs/` | historia |
 
 ## Publicar una versión (El Taller)

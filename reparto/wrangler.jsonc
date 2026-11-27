@@ -1,0 +1,35 @@
+{
+  // El reparto de Rubén · reparto.eltallerderuben.cl: /relay, /ruben/*, /telegram, /conectar, /pin (src/worker.js).
+  // Deploy: cd reparto && npx wrangler deploy.
+  // Secretos: META_APP_SECRET (conectar, la app "El Taller Con JP"), RUBEN_WA_TOKEN (usuario del sistema con
+  //   whatsapp_business_messaging; los computadores nunca lo tienen), RUBEN_TG_TOKEN (@elgalponderubenbot), RUBEN_TG_SECRETO.
+  "name": "ruben",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-08-18",
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
+  "routes": [{ "pattern": "reparto.eltallerderuben.cl", "custom_domain": true }],
+  // ruta:wa:<phone_number_id> y ruta:ig:<cuenta> → el cliente (el computador) que recibe sus avisos
+  "kv_namespaces": [{ "binding": "RUTAS", "id": "e8ae0b1835484c8890da66357d6b978c" }],
+  // La caja: un Durable Object por sesión, por cliente y uno "ruben" (quién es dueño de qué computador).
+  "durable_objects": { "bindings": [{ "name": "CAJA", "class_name": "Caja" }] },
+  // 2026-11-27: la caja llegó desde el Worker el-taller con todo lo que tenía (transferencia, no copia).
+  "migrations": [{ "tag": "v1", "transferred_classes": [{ "from": "Caja", "from_script": "el-taller", "to": "Caja" }] }],
+  // La llave del espacio de El Taller (/ruben/alta): la revisa el Worker el-taller. Sin este binding, /ruben/alta ignora la llave.
+  "services": [{ "binding": "TALLER", "service": "el-taller", "entrypoint": "Taller" }],
+  "vars": {
+    "META_APP_ID": "29474239675513962",   // app "El Taller Con JP" (portafolio Anky)
+    "IG_CONFIG_ID": "953658084206488",    // Facebook Login for Business: "Instagram API (Unified Login)"
+    "WA_CONFIG_ID": "2538407743310647",   // "WhatsApp Embedded Signup Configuration With 60 Expiration Token" (2026-11-10)
+    "GRAPH_VERSION": "v27.0",
+    // El WhatsApp de El Taller: lo que /ruben/alta le dice al computador que es el número de Rubén.
+    "ELTALLER_WA": "56948455809",
+    // Rubén: su Phone number ID en la API. RUBEN_CLIENTE_PROPIO: el cliente del computador de El Taller (ahí llega quien
+    // escribe sin ser dueño de nadie), hasta que se instale uno con RUBEN_CUENTA_PROPIA (la cuenta de El Taller).
+    "RUBEN_PNID": "1457036210825406",
+    // RUBEN_WA "0": Rubén no contesta por WhatsApp (rubenTexto), solo por Telegram.
+    "RUBEN_WA": "0",
+    "RUBEN_CLIENTE_PROPIO": "9xukb1ACO7g7-G5JMTs_8-Kw",
+    "RUBEN_CUENTA_PROPIA": "jpbrOUeA0fE9dA"
+  },
+  "observability": { "enabled": true }
+}
