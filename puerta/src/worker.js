@@ -1,4 +1,4 @@
-// eltallerderuben.cl: Rubén's door (JP, 2026-11-18: Rubén is back, with a face; 2026-11-26: open, anyone pastes the line).
+// eltallerderuben.cl and turuben.cl (2026-11-28, Rubén's new name: "tu Rubén"): Rubén's door (JP, 2026-11-18: Rubén is back, with a face; 2026-11-26: open, anyone pastes the line).
 // "/" is the door (puerta/), "/instalar" is the one-line installer, /taller/* the package and its signed version (publicar.sh),
 // reports go to jpfraneto.com, the rest of the old door (/espacio, /dominio, /pin…) to eltallerconjp,
 // and each <marca>.eltallerderuben.cl to its prototype on <marca>.jpfraneto.com.
@@ -21,10 +21,11 @@ export default {
 async function responder(request, env) {
   {
     const url = new URL(request.url);
-    const sub = url.hostname.replace(/^staging\./, "").replace(/\.?eltallerderuben\.(cl|jpfraneto\.com)$/, "");
+    const host = url.hostname.replace(/^staging\./, "");
+    const sub = /eltallerderuben\.(cl|jpfraneto\.com)$/.test(host) ? host.replace(/\.?eltallerderuben\.(cl|jpfraneto\.com)$/, "") : "";
     const resto = url.pathname + url.search;
     if (sub && sub !== "www") return Response.redirect(`https://${sub}.jpfraneto.com${resto}`, 301);
-    if (url.hostname.startsWith("www.")) return Response.redirect(`https://eltallerderuben.cl${resto}`, 301);
+    if (url.hostname.startsWith("www.")) return Response.redirect(`https://${host.slice(4)}${resto}`, 301);
     // Rubén se publica aquí (publicar.sh escribe puerta/taller.sh y puerta/taller/*): la línea, el paquete y su versión firmada
     if (url.pathname === "/instalar" || url.pathname === "/taller.sh" || url.pathname === "/taller.ps1") {
       const r = await env.ASSETS.fetch(new Request(new URL(url.pathname === "/instalar" ? "/taller.sh" : url.pathname, url), request));

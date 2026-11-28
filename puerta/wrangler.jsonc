@@ -10,6 +10,9 @@
     // www already has its own (proxied) DNS record, so it takes a plain route instead of a custom domain
     { "pattern": "www.eltallerderuben.cl/*", "zone_name": "eltallerderuben.cl" },
     { "pattern": "eltallerderuben.jpfraneto.com", "custom_domain": true },
+    // turuben.cl (2026-11-28): the same door under Rubén's own domain, for now; www redirects to the bare domain
+    { "pattern": "turuben.cl", "custom_domain": true },
+    { "pattern": "www.turuben.cl", "custom_domain": true },
     { "pattern": "campoymar.eltallerderuben.cl", "custom_domain": true },
     { "pattern": "cglimpiezas.eltallerderuben.cl", "custom_domain": true },
     { "pattern": "parcelasyterrenos.eltallerderuben.cl", "custom_domain": true },
