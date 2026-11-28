@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="en">
+<html lang="es">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Rubén</title>
-<meta name="description" content="You should not think about the tech. Rubén runs on your computer, with your AI, and you talk to him on Telegram. Free.">
+<meta name="description" content="Rubén es un ayudante con IA para tu negocio. Le escribes por Telegram y él hace el trabajo. Gratis en tu computador.">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="El Taller de Rubén">
-<meta property="og:title" content="Rubén · you should not think about the tech">
-<meta property="og:description" content="Free on your computer, with your AI. Or 30 days 1:1.">
+<meta property="og:site_name" content="Rubén">
+<meta property="og:title" content="Rubén · tu ayudante con IA">
+<meta property="og:description" content="Le escribes por Telegram y él trabaja en tu negocio. Gratis, o 30 días con JP.">
 <meta property="og:image" content="https://eltallerderuben.cl/img/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#e9dfcb">
@@ -40,9 +40,13 @@
 
   h1 { position: relative; width: fit-content; margin: 9svh auto 0; font-weight: 400; font-size: clamp(76px, 23vw, 140px); line-height: .9; letter-spacing: .02em; }
   h1 svg { position: absolute; right: -.26em; top: -.32em; width: .42em; height: .42em; }
-  .frase { margin: 7svh 0 0; text-align: center; font-size: clamp(34px, 10.2vw, 58px); line-height: 1.05; text-transform: uppercase; }
+  .frase { margin: 6svh 0 0; text-align: center; font-size: clamp(34px, 10.2vw, 58px); line-height: 1.05; text-transform: uppercase; }
+  .lead { margin: 18px auto 0; max-width: 440px; text-align: center; font-size: 25px; line-height: 1.2; }
+  .arriba { display: flex; justify-content: space-between; align-items: baseline; }
+  .idioma { all: unset; cursor: pointer; font-size: 22px; color: var(--ink-2); border-bottom: 1.2px solid var(--ink-2); }
+  .idioma:focus-visible { outline: 1.6px dashed var(--ink); outline-offset: 4px; }
 
-  .planes { display: flex; justify-content: center; gap: clamp(14px, 5vw, 30px); margin-top: 8svh; }
+  .planes { display: flex; justify-content: center; gap: clamp(14px, 5vw, 30px); margin-top: 6svh; }
   .plan { flex: 0 1 160px; min-width: 0; display: flex; flex-direction: column; align-items: center; }
   .plan button { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; padding: 10px 12px 12px; text-align: left;
     border: 1.6px solid var(--ink); border-radius: 18px 9px 16px 11px / 11px 17px 9px 18px; transition: transform .15s; }
@@ -69,39 +73,77 @@
 </head>
 <body>
 <main>
-  <a class="sitio" href="/">eltallerderuben.cl</a>
+  <div class="arriba">
+    <a class="sitio" id="sitio" href="/">turuben.cl</a>
+    <button type="button" class="idioma" id="idioma" lang="en">English</button>
+  </div>
 
   <h1>RUBÉN<svg viewBox="0 0 40 40" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
     <path d="M6 24 L10 6"/><path d="M15 26 L30 13"/><path d="M18 34 L36 31"/></svg></h1>
 
-  <p class="frase">You should not think about the tech</p>
+  <p class="frase" data-t="frase">Tu ayudante con IA</p>
+  <p class="lead" data-t="lead">Le escribes por Telegram, como a una persona, y él hace el trabajo de tu negocio: tu página, tus reels, tus clientes. Tú no tienes que entender la tecnología.</p>
 
   <div class="planes">
     <div class="plan">
-      <button type="button" id="b-gratis" aria-expanded="false" aria-controls="gratis"><b>Plan 1</b><strong>$0<small>/mo</small></strong></button>
-      <span>your computer, your AI</span>
+      <button type="button" id="b-gratis" aria-expanded="false" aria-controls="gratis"><b data-t="p1">Gratis</b><strong>$0</strong></button>
+      <span data-t="p1s">lo instalas tú</span>
     </div>
     <div class="plan">
-      <button type="button" id="b-1a1" aria-expanded="false" aria-controls="uno"><b>Plan 2</b><strong>$1618</strong></button>
-      <span>+ 30 days 1:1 with Rubén</span>
+      <button type="button" id="b-1a1" aria-expanded="false" aria-controls="uno"><b data-t="p2">Con JP</b><strong><small>US$</small>1.618</strong></button>
+      <span data-t="p2s">30 días juntos en tu negocio</span>
     </div>
   </div>
 
   <section class="abre" id="gratis" hidden aria-live="polite">
-    <p id="intro">Open the Terminal on your Mac and paste this:</p>
-    <div class="caja"><code id="cmd">curl -fsSL https://eltallerderuben.cl/instalar | bash</code><button type="button" id="copiar">copy</button></div>
-    <p class="fino">You need your own Claude or ChatGPT: the AI is yours, and so is the bill.
-      Then you talk to Rubén on Telegram. No Mac? The same line on a Linux server, as root.</p>
+    <p id="intro" data-t="intro">Abre la Terminal de tu Mac y pega esto:</p>
+    <div class="caja"><code id="cmd">curl -fsSL https://eltallerderuben.cl/instalar | bash</code><button type="button" id="copiar" data-t="copiar">copiar</button></div>
+    <p class="fino" data-t="fino1">Necesitas tu propia cuenta de Claude o ChatGPT (esa la pagas tú). Después le hablas a Rubén por Telegram.
+      ¿No tienes Mac? La misma línea en un servidor Linux, como root.</p>
   </section>
 
   <section class="abre" id="uno" hidden>
-    <p>30 days, you and Rubén.<br>Day 1 we sit down together; after that, WhatsApp, whenever it suits you.</p>
-    <p class="fino" id="libres">6 spots a month</p>
-    <a class="ir" href="https://wa.me/56985491126?text=hola%20jp%2C%20quiero%20el%201%3A1%20para%20mi%20negocio%3A%20%40" target="_blank" rel="noopener">write me on WhatsApp →</a>
+    <p data-t="uno">30 días trabajando con JP en tu negocio.<br>El día 1, dos horas juntos; después, WhatsApp todo el mes. El día 30 queda funcionando y sigues tú.</p>
+    <p class="fino" id="libres" data-t="cupos">6 cupos al mes</p>
+    <a class="ir" data-t="ir" href="https://wa.me/56985491126?text=hola%20jp%2C%20quiero%20el%201%3A1%20para%20mi%20negocio%3A%20%40" target="_blank" rel="noopener">escríbele a JP por WhatsApp →</a>
   </section>
 </main>
 <script>
   const $ = (id) => document.getElementById(id);
+
+  // Spanish first (the page is for owners in Chile); English with the button, remembered on this browser.
+  const T = { en: {
+    frase: "Your AI helper", lead: "You text him on Telegram, like a person, and he does your business's work: your page, your reels, your customers. You don't need to understand the tech.",
+    p1: "Free", p1s: "you install it", p2: "With JP", p2s: "30 days together in your business",
+    intro: "Open the Terminal on your Mac and paste this:", copiar: "copy", copiado: "copied",
+    fino1: "You need your own Claude or ChatGPT account (you pay for that one). Then you talk to Rubén on Telegram. No Mac? The same line on a Linux server, as root.",
+    uno: "30 days working with JP in your business.<br>Day 1, two hours together; after that, WhatsApp all month. On day 30 it's running and you take it from there.",
+    cupos: "6 spots a month", ir: "write JP on WhatsApp →", codigo: "Your code is already in it (it works once). Open the Terminal on your Mac and paste this:",
+    libres: (d, c) => `${d} of ${c} spots open this month`, lleno: "this month is full", otro: "Español",
+  }, es: { copiado: "copiado", codigo: "Tu código ya va adentro (sirve una vez). Abre la Terminal de tu Mac y pega esto:",
+    libres: (d, c) => `${d} de ${c} cupos libres este mes`, lleno: "este mes ya está lleno", otro: "English" } };
+  document.querySelectorAll("[data-t]").forEach((e) => (T.es[e.dataset.t] = e.innerHTML));
+  let idioma = "es", cupos = null, conCodigo = false;
+  try { if (localStorage.getItem("idioma") === "en" || new URLSearchParams(location.search).get("lang") === "en") idioma = "en"; } catch {}
+  const t = (k) => T[idioma][k];
+  function pintar() {
+    document.documentElement.lang = idioma;
+    document.querySelectorAll("[data-t]").forEach((e) => (e.innerHTML = t(e.dataset.t)));
+    $("idioma").textContent = t("otro"); $("idioma").lang = idioma === "es" ? "en" : "es";
+    if (conCodigo) $("intro").textContent = t("codigo");
+    if (cupos) $("libres").textContent = cupos.disponibles > 0 ? t("libres")(cupos.disponibles, cupos.cupos) : t("lleno");
+  }
+  $("idioma").addEventListener("click", () => {
+    idioma = idioma === "es" ? "en" : "es";
+    try { localStorage.setItem("idioma", idioma); } catch {}
+    pintar();
+  });
+
+  // the address on top and in the line: whichever of Rubén's two domains this is
+  const H = /(^|\.)turuben\.cl$/.test(location.hostname) ? "turuben.cl" : "eltallerderuben.cl";
+  $("sitio").textContent = H;
+  $("cmd").textContent = `curl -fsSL https://${H}/instalar | bash`;
+
   function abrir(cual) {
     [["b-gratis", "gratis"], ["b-1a1", "uno"]].forEach(([b, s]) => {
       const si = s === cual && $(s).hidden;
@@ -119,19 +161,20 @@
   const c = (new URLSearchParams(location.search).get("c") || "").toUpperCase().replace(FUERA, "").slice(0, 8);
   if (c.length === 8) {
     $("cmd").textContent += " -s " + c.slice(0, 4) + "-" + c.slice(4);
-    $("intro").textContent = "Your code is already in it (it works once). Open the Terminal on your Mac and paste this:";
+    conCodigo = true;
     abrir("gratis");
   }
   $("copiar").addEventListener("click", async () => {
     try { await navigator.clipboard.writeText($("cmd").textContent); }
     catch { const r = document.createRange(); r.selectNodeContents($("cmd")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand("copy"); }
-    $("copiar").textContent = "copied"; setTimeout(() => ($("copiar").textContent = "copy"), 1800);
+    $("copiar").textContent = t("copiado"); setTimeout(() => ($("copiar").textContent = t("copiar")), 1800);
   });
+  pintar();
 
   // the 1:1 spots, live (the same count as jpfraneto.com)
   fetch("https://eltallerconjp.jpfraneto.com/api/cupos").then((r) => r.json()).then((d) => {
     if (typeof d.disponibles !== "number") return;
-    $("libres").textContent = d.disponibles > 0 ? `${d.disponibles} of ${d.cupos} spots open this month` : "this month is full";
+    cupos = d; pintar();
   }).catch(() => {});
 </script>
 </body>
