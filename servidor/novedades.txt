@@ -1,3 +1,4 @@
+Rubén junta los mensajes que mandas seguidos, lee lo que le escribes mientras trabaja (y para si le dices «para»), y tiene su propio navegador: Brave con su perfil, para su Instagram.
 Rubén se mudó a su propia casa (reparto.eltallerderuben.cl): tus mensajes siguen llegando igual, sin que hagas nada.
 Rubén es gratis y cualquiera lo instala con una línea (eltallerderuben.cl). Elige tu IA: Claude o ChatGPT (Codex), con tu cuenta. Le hablas por Telegram.
 El Taller se instala en un servidor Linux (Ubuntu/Debian): sirve tu página con un borrador para mirar antes, y le hablas a Rubén por Telegram. Se actualiza solo.

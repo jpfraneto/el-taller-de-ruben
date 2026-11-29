@@ -40,7 +40,7 @@ try:  # la conversación en tramos (hilo.py, v0.14). Un computador que se actual
 except ImportError:
     hilo = None
 
-VERSION = "0.14.1"
+VERSION = "0.14.2"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -80,6 +80,9 @@ LIMITE_TOTAL_DIA = int(os.environ.get("TALLER_LIMITE_TOTAL") or 500)      # mens
 TAREAS = os.path.join(PRIV, "tareas.db")  # la cola del dueño, en disco: sobrevive a un reinicio y no repite un aviso
 AVISO_TRABAJANDO = int(os.environ.get("TALLER_AVISO_SEG") or 45)  # si una tarea pasa de esto, se le avisa "estoy en eso"
 ATRASO = int(os.environ.get("TALLER_ATRASO_SEG") or 300)  # un mensaje que esperó más que esto (computador apagado) se dice
+JUNTAR = float(os.environ.get("TALLER_JUNTAR_SEG") or 5)  # antes de responder, espera esto sin mensajes nuevos del dueño…
+JUNTAR_MAX = float(os.environ.get("TALLER_JUNTAR_MAX_SEG") or 25)  # …pero no más que esto desde el primero
+NAVEGADOR = os.path.join(BASE, ".navegador")  # el Brave de Ruben (su perfil, sus cookies): fuera del negocio y de git
 
 _lock = threading.RLock()
 _hay_trabajo = threading.Event()
@@ -87,6 +90,7 @@ _cache = {}                # chequeos lentos
 _hijos = {}                # procesos que cuidamos (cloudflared, caffeinate)
 _pensando = threading.Lock()  # una sola conversación con Claude a la vez (panel y WhatsApp comparten sesión)
 _ultimo = {}               # lo que reportó la última llamada a Claude (cuántos tokens leyó: para cortar el tramo)
+_proceso = {}              # la IA que está trabajando ahora ("p": su proceso; "parado": el dueño dijo que parara)
 
 
 # ───────────────────────── config y registros ─────────────────────────
@@ -832,12 +836,14 @@ def perfil_aislamiento(c=None, abre=False, confirmado=False):
     herramientas = [en(".claude"), en(".local"), en(".cache"), en(".npm"), en(".bun"), en(".wrangler"), en(".nvm"),
                     en("Library", "Caches"), en("Library", "Keychains"), os.path.realpath(AQUI),
                     os.path.realpath(os.path.join(AQUI, "..", ".python")), os.path.realpath(os.path.join(AQUI, "..", ".reels")),
-                    en(".config", "git"), en(".gitconfig"), en(".claude.json"), os.path.realpath(CODEX_HOME)]
+                    en(".config", "git"), en(".gitconfig"), en(".claude.json"), os.path.realpath(CODEX_HOME),
+                    os.path.realpath(NAVEGADOR)]
     credenciales = [en("Library", "Preferences", ".wrangler"), en(".config", ".wrangler")]
     lee = neg + proyectos(c) + ([sis] if sis else []) + herramientas + (credenciales if confirmado else [])
     escribe = neg + proyectos(c) + ([sis] if abre and sis else []) + [
         en(".claude"), en(".claude.json"), en(".local", "state"), en(".cache"), en(".npm"), en(".bun"), en(".wrangler"),
-        en("Library", "Caches"), en("Library", "Logs"), os.path.realpath(CODEX_HOME)] + (credenciales if confirmado else [])
+        en("Library", "Caches"), en("Library", "Logs"), os.path.realpath(CODEX_HOME),
+        os.path.realpath(NAVEGADOR)] + (credenciales if confirmado else [])
     no = lambda xs: " ".join('(require-not (subpath "%s"))' % _sb(x) for x in xs)  # noqa: E731
     reglas = ["(version 1)", "(allow default)",
               # leer: la casa cerrada salvo lo de arriba (los nombres de carpetas sí se ven: sin eso no anda nada)
@@ -890,7 +896,8 @@ def caja_linux(c, cwd=None, abre=False, confirmado=False):
                                     en(".nvm"), en(".config", "git"), en(".gitconfig"), os.path.realpath(AQUI), os.path.realpath(CODEX_HOME),
                                     os.path.realpath(os.path.join(AQUI, "..", ".python")), os.path.realpath(os.path.join(AQUI, "..", ".reels"))]
     escribe = neg + proyectos(c) + ([sis] if abre and sis else []) + [
-        en(".claude"), en(".claude.json"), en(".local", "state"), en(".cache"), en(".npm"), en(".bun"), os.path.realpath(CODEX_HOME)]
+        en(".claude"), en(".claude.json"), en(".local", "state"), en(".cache"), en(".npm"), en(".bun"), os.path.realpath(CODEX_HOME),
+        os.path.realpath(NAVEGADOR)]
     vivo = (c.get("sitio") or {}).get("vivo")
     if confirmado and vivo:
         escribe.append(os.path.realpath(vivo))
@@ -948,9 +955,51 @@ def caja(c, cwd=None, abre=False, confirmado=False):
     """Lo que va antes del comando de Claude para que corra en la caja ([] si no hay caja)."""
     if not aislado(c):
         return []
+    os.makedirs(NAVEGADOR, exist_ok=True)  # bubblewrap solo abre lo que existe
     if sys.platform == "darwin":
         return ["/usr/bin/sandbox-exec", "-f", perfil_aislamiento(c, abre, confirmado)]
     return caja_linux(c, cwd, abre, confirmado)
+
+
+class Parado(Exception):
+    """El dueño dijo que parara mientras Ruben trabajaba: se cortó su IA."""
+
+
+def correr_ia(cmd, cwd, env, entrada=None):
+    """Corre la IA (como subprocess.run) dejando su proceso a mano: si el dueño dice "para", se corta con todo lo que
+    abrió (su grupo de procesos)."""
+    p = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.PIPE if entrada is not None else subprocess.DEVNULL,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+    _proceso.update(p=p, parado=False)
+    try:
+        out, err = p.communicate(entrada, timeout=TIEMPO_MAX)
+    except subprocess.TimeoutExpired:
+        cortar_ia()
+        p.communicate()
+        raise
+    finally:
+        _proceso.pop("p", None)
+    if _proceso.get("parado"):
+        raise Parado()
+    return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+
+
+def cortar_ia(por_dueno=False):
+    p = _proceso.get("p")
+    if not p or p.poll() is not None:
+        return False
+    _proceso["parado"] = por_dueno
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(p.pid, sig)
+        except OSError:
+            pass
+        try:
+            p.wait(5)
+            break
+        except subprocess.TimeoutExpired:
+            continue
+    return True
 
 
 def anotar_uso(j, canal):
@@ -976,7 +1025,7 @@ def correr_claude(c, base, cwd, sid, guardar_sid, canal="dueno", env_extra=None,
         env["DISABLE_AUTOUPDATER"] = "1"  # su programa no se cambia desde la caja (lo corre El Taller fuera de ella)
         env.update(env_extra or {})
         try:
-            r = subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TIEMPO_MAX)
+            r = correr_ia(cmd, cwd, env)
         except subprocess.TimeoutExpired:
             return "Me quedé pensando demasiado y se me cortó. ¿Me lo dices de nuevo, más corto?"
         try:
@@ -1015,17 +1064,28 @@ def contexto_claude(cwd, sid, j):
         // max(1, int(j.get("num_turns") or 1))
 
 
-def ajustes_guardia():
-    """Claude Code: antes de cada comando, guardia.py revisa si es de los que necesitan el sí del dueño."""
-    cmd = "%s %s" % (shlex.quote(sys.executable or "/usr/bin/python3"), shlex.quote(os.path.join(AQUI, "guardia.py")))
-    return {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": cmd}]}]}}
+def ajustes_guardia(correo=""):
+    """Claude Code: antes de cada comando, guardia.py revisa si es de los que necesitan el sí del dueño. Después de cada
+    paso, correo.py le pasa a Ruben lo que el dueño escribió mientras trabajaba."""
+    py = shlex.quote(sys.executable or "/usr/bin/python3")
+    cmd = "%s %s" % (py, shlex.quote(os.path.join(AQUI, "guardia.py")))
+    h = {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": cmd}]}]}
+    if correo and os.path.exists(os.path.join(AQUI, "correo.py")):
+        h["PostToolUse"] = [{"matcher": "*", "hooks": [{"type": "command", "command": "%s %s hook %s" % (
+            py, shlex.quote(os.path.join(AQUI, "correo.py")), shlex.quote(correo))}]}]
+    return {"hooks": h}
+
+
+def carpeta_correo(c):
+    """Donde el servidor y Ruben se pasan mensajes mientras trabaja (correo.py): dentro del negocio, fuera de git."""
+    return os.path.join(carpeta(c), ".conversaciones", "correo") if carpeta(c) else ""
 
 
 def agente_claude(c, p):
     """El adaptador de Claude Code. Lo de Claude vive aquí; el resto del servidor habla en "pedidos"."""
     base = [claude_bin(), "-p", p["prompt"], "--output-format", "json", "--strict-mcp-config", "--append-system-prompt", p["sistema"]]
     if p.get("herramientas"):
-        base += ["--dangerously-skip-permissions", "--settings", json.dumps(ajustes_guardia())]
+        base += ["--dangerously-skip-permissions", "--settings", json.dumps(ajustes_guardia(p.get("correo") or ""))]
         for d in p.get("dirs") or []:
             base += ["--add-dir", d]
     else:
@@ -1094,7 +1154,7 @@ def agente_codex(c, p):
         if confirmado:
             env["ELTALLER_CONFIRMADO"] = "1"
         try:
-            r = subprocess.run(cmd, cwd=p["cwd"], env=env, input=prompt, capture_output=True, text=True, timeout=TIEMPO_MAX)
+            r = correr_ia(cmd, p["cwd"], env, prompt)
         except subprocess.TimeoutExpired:
             return "Me quedé pensando demasiado y se me cortó. ¿Me lo dices de nuevo, más corto?"
         hilo, textos, uso, falla = "", [], {}, ""
@@ -1179,6 +1239,18 @@ def pensar(c, mensaje, confirmado=False, abre=False, tramo=None):
             maestro += "\nLa carpeta del sistema (el código de El Taller): %s. %s\n" % (sis, (
                 "En este turno el dueño la abrió con su PIN: puedes cambiarla." if abre else
                 "La puedes leer; cambiarla necesita su PIN (ver «Cuando quiere cambiar cómo funciona el sistema»)."))
+        py, cor = shlex.quote(sys.executable or "python3"), carpeta_correo(c)
+        if cor and os.path.exists(os.path.join(AQUI, "correo.py")):
+            maestro += ("\n## Mientras trabajas\nLo que el dueño escribe mientras trabajas te llega solo, como nota de El Taller "
+                        "(si no, míralo con `%s %s leer %s`). Para decirle algo antes de terminar (cómo vas, o preguntarle si "
+                        "para o sigue cuando su mensaje nuevo cambia lo que estás haciendo): `%s %s decir %s \"<texto>\"`. "
+                        "Parar lo decide él, nunca tú.\n") % (py, shlex.quote(os.path.join(AQUI, "correo.py")), shlex.quote(cor),
+                                                              py, shlex.quote(os.path.join(AQUI, "correo.py")), shlex.quote(cor))
+        if os.path.exists(os.path.join(AQUI, "navegador.py")):
+            maestro += ("\n## Tu navegador\nTienes tu propio Brave, con tu perfil (tus sesiones, como tu Instagram; nunca el del "
+                        "dueño): `%s %s ir <url>`, después `texto`, `foto <archivo.png>` o `js <expresión>` (y `cerrar`). Si "
+                        "una página te pide entrar a una cuenta, no pidas la contraseña: dile al dueño que corra "
+                        "`~/ElTaller/taller navegador` en el computador y entre él.\n") % (py, shlex.quote(os.path.join(AQUI, "navegador.py")))
         s = sitio(c)
         if s.get("borrador"):
             maestro += ("\n## Su página (la sirve este computador)\n"
@@ -1201,7 +1273,7 @@ def pensar(c, mensaje, confirmado=False, abre=False, tramo=None):
         _ultimo.clear()
         texto = correr_agente(c, {"prompt": prompt, "sistema": maestro, "cwd": carpeta(c), "herramientas": True,
                                   "dirs": proyectos(c) + ([sis] if sis else []), "sesion": sesion,
-                                  "confirmado": confirmado, "abre_sistema": bool(abre and sis),
+                                  "confirmado": confirmado, "abre_sistema": bool(abre and sis), "correo": cor,
                                   "guardar_sesion": (lambda s_: nueva.update(s=s_)) if h else
                                   (lambda s_: cambiar(lambda c2: c2.update(sesion_id=s_)))})
         if h:
@@ -1437,6 +1509,7 @@ def recuperar():
     try:
         cortadas = [dict(x) for x in con.execute("SELECT * FROM tareas WHERE estado='trabajando' ORDER BY id")]
         con.execute("UPDATE tareas SET estado='interrumpida', terminada=? WHERE estado='trabajando'", (time.time(),))
+        con.execute("UPDATE tareas SET estado='pendiente' WHERE estado='correo'")  # le llegaron a media tarea: se responden ahora
     finally:
         con.close()
     vistos = set()
@@ -1472,8 +1545,7 @@ def trabajador():
                 except Exception as e:  # noqa: BLE001
                     evento("No pude cerrar el tramo de conversación: %s" % e, "aviso")
             continue
-        time.sleep(1.5)  # junta los mensajes que llegan seguidos
-        juntos = pendientes()
+        juntos = juntar(juntos)
         por = {}
         for x in juntos:
             por.setdefault((x["canal"], x["a"], x["rol"]), []).append(x)
@@ -1485,7 +1557,105 @@ def trabajador():
                 tarea_estado([x["id"] for x in sistema[:-1]], "lista", respuesta="(reemplazado por uno más nuevo)")
             for grupo in [[x] for x in abren] + ([sistema[-1:]] if sistema else []) + ([normales] if normales else []):
                 atender({"canal": canal, "a": a, "rol": rol, "id": grupo[-1]["mid"], "ids": [x["id"] for x in grupo],
-                         "sistema": bool(grupo[0]["sistema"]), "abre": bool(grupo[0].get("abre")), "partes": grupo})
+                         "sistema": bool(grupo[0]["sistema"]), "abre": bool(grupo[0].get("abre")), "partes": grupo,
+                         "lote": [x["id"] for x in juntos]})
+
+
+def juntar(juntos):
+    """Antes de responder, espera unos segundos por si el dueño sigue escribiendo (JUNTAR sin nada nuevo, JUNTAR_MAX como
+    mucho desde su primer mensaje): lo que manda seguido llega a Ruben como un solo mensaje."""
+    while True:
+        del_dueno = [x for x in juntos if x["rol"] == "dueno" and not x["sistema"]]
+        if not del_dueno:
+            time.sleep(1.5)  # los de clientes y las notas de El Taller: como siempre
+            return pendientes()
+        ahora_, primero, ultimo = time.time(), min(float(x["creada"]) for x in del_dueno), max(float(x["creada"]) for x in del_dueno)
+        falta = min(ultimo + JUNTAR, primero + JUNTAR_MAX) - ahora_
+        if falta <= 0:
+            return juntos
+        time.sleep(min(falta, 1))
+        juntos = pendientes()
+
+
+PARAR = {"para", "paralo", "parala", "pare", "detente", "deten", "detenlo", "stop", "cancela", "cancelalo", "basta",
+         "no sigas", "para ahi", "para po", "para porfa", "para por favor", "si para", "si paralo", "si detente", "alto"}
+
+
+def es_parar(texto):
+    t = (texto or "").lower()
+    for a_, b_ in zip("áéíóú", "aeiou"):
+        t = t.replace(a_, b_)
+    return re.sub(r"\s+", " ", re.sub(r"[^a-zñ ]+", " ", t)).strip() in PARAR
+
+
+def cartero(c, m, listo):
+    """Mientras Ruben trabaja para el dueño: lo que el dueño escribe le llega (correo.py), lo que Ruben quiere decirle
+    antes de terminar sale al tiro, y si el dueño dice "para", se corta. Devuelve las tareas que Ruben alcanzó a ver."""
+    cor = carpeta_correo(c)
+    if not cor:
+        return []
+    ent, lei, sal = (os.path.join(cor, x) for x in ("entrantes", "leidos", "salida"))
+    for d in (ent, lei, sal):
+        os.makedirs(d, exist_ok=True)
+        for n in os.listdir(d):  # lo de una tarea anterior ya no corre
+            try:
+                os.remove(os.path.join(d, n))
+            except OSError:
+                pass
+    vistos, entregados = set(m["ids"]) | set(m.get("lote") or []), {}  # lo del mismo lote lo atiende el trabajador después
+
+    def ronda():
+        for n in sorted(x for x in os.listdir(sal) if x.endswith(".txt")):
+            ruta = os.path.join(sal, n)
+            try:
+                texto = open(ruta, encoding="utf-8").read().strip()[:3000]
+                os.remove(ruta)
+                if texto:
+                    enviar(cargar(), m["canal"], m["a"], para_chat(texto, m["canal"]))
+                    anotar("conversacion.jsonl", de="amigo", canal=m["canal"], texto=texto)
+                    evento("Ruben le escribió al dueño mientras trabajaba")
+            except Exception as e:  # noqa: BLE001
+                evento("No pude mandar lo que Ruben le escribió mientras trabajaba: %s" % e, "error")
+        c2 = cargar()
+        pc = c2.get("por_confirmar") or {}
+        for x in pendientes():
+            if x["id"] in vistos or x["rol"] != "dueno" or x["sistema"] or (x["canal"], x["a"]) != (m["canal"], m["a"]):
+                continue
+            vistos.add(x["id"])
+            if es_parar(x["texto"]) and not x.get("media"):
+                tarea_estado([x["id"]], "lista", respuesta="(el dueño dijo que parara)")
+                if cortar_ia(por_dueno=True):
+                    evento("El dueño dijo «%s»: corté lo que Ruben estaba haciendo" % x["texto"].strip()[:40], "aviso")
+                continue
+            if pc.get("accion") and es_si(x["texto"]):  # un sí a lo que Ruben preguntó antes: va solo, después
+                continue
+            texto = texto_del_dueno(c2, [x])
+            tarea_estado([x["id"]], "correo", texto=texto, media="")
+            with open(os.path.join(ent, ".tmp"), "w", encoding="utf-8") as f:
+                f.write(texto)
+            os.replace(os.path.join(ent, ".tmp"), os.path.join(ent, "%09d.txt" % x["id"]))
+            entregados[x["id"]] = "%09d.txt" % x["id"]
+            evento("El dueño escribió mientras Ruben trabajaba: se lo paso")
+
+    while not listo.wait(1):
+        try:
+            ronda()
+        except Exception as e:  # noqa: BLE001
+            evento("El correo de Ruben falló: %s" % e, "error")
+    try:
+        ronda_final = [n for n in os.listdir(sal) if n.endswith(".txt")]
+        if ronda_final:
+            ronda()
+    except OSError:
+        pass
+    vio = [i for i, n in entregados.items() if os.path.exists(os.path.join(lei, n))]
+    no_vio = [i for i in entregados if i not in vio]
+    if vio:
+        tarea_estado(vio, "lista", respuesta="(le llegó mientras trabajaba)")
+    if no_vio:  # terminó antes de verlo: vuelve a la cola y se responde ahora, como siempre
+        tarea_estado(no_vio, "pendiente")
+        _hay_trabajo.set()
+    return vio
 
 
 def enviar(c, canal, a, texto):
@@ -1540,6 +1710,10 @@ def atender(m):
                 except Exception:  # noqa: BLE001
                     pass
         threading.Thread(target=todavia, daemon=True).start()
+    correo = None
+    if not cliente:  # lo que el dueño escriba mientras tanto le llega a Ruben (y "para" lo corta)
+        correo = threading.Thread(target=cartero, args=(c, m, listo), daemon=True)
+        correo.start()
     try:
         if not cliente and not m.get("sistema") and atrasado(m["partes"]):  # lo dice el servidor, no depende de la IA
             enviar(c, m["canal"], m["a"], "Volví: recién veo tu mensaje de las %s. Voy." % time.strftime(
@@ -1608,6 +1782,16 @@ def atender(m):
         else:
             anotar("conversacion.jsonl", de="amigo", canal=m["canal"], texto=respuesta)
         tarea_estado(m["ids"], "lista", respuesta=respuesta[:4000])
+    except Parado:
+        listo.set()
+        texto = "Paré, como me pediste. Puede que algo haya quedado a medias: si quieres, te cuento en qué quedé."
+        evento("Ruben paró porque el dueño se lo pidió", "aviso")
+        tarea_estado(m["ids"], "lista", respuesta="(parado por el dueño)")
+        anotar("conversacion.jsonl", de="amigo", canal=m["canal"], texto=texto)
+        try:
+            enviar(cargar(), m["canal"], m["a"], texto)
+        except Exception:  # noqa: BLE001
+            pass
     except Exception as e:  # noqa: BLE001 · el servidor nunca se cae por un mensaje
         listo.set()
         evento("No pude responder: %s" % e, "error")
@@ -1619,6 +1803,10 @@ def atender(m):
                        "Lo dejé anotado. ¿Lo intento de nuevo?" % re.sub(r"\s+", " ", str(e))[:160])
             except Exception:  # noqa: BLE001
                 pass
+    finally:
+        listo.set()
+        if correo:
+            correo.join(15)  # lo que Ruben no alcanzó a ver vuelve a la cola antes de mirar la cola de nuevo
 
 
 def pedir_pin(c, m, resumen, original):
@@ -2536,7 +2724,7 @@ def actualizar():
                 raise RuntimeError("paquete inválido")
         t.extractall(tmp, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
     src = os.path.join(tmp, "servidor")
-    for f in ("taller.py", "hilo.py", "guardia.py", "panel.html", "panel-avanzado.html", "maestro.md", "atencion.md", "instalar.sh"):
+    for f in ("taller.py", "hilo.py", "guardia.py", "correo.py", "navegador.py", "panel.html", "panel-avanzado.html", "maestro.md", "atencion.md", "instalar.sh"):
         if os.path.exists(os.path.join(src, f)):
             shutil.copy2(os.path.join(src, f), os.path.join(AQUI, f))
     for d_ in ("plantilla", "pasarela"):
@@ -3480,6 +3668,15 @@ def cli(args):
                            c.update(proyectos=sorted(set((c.get("proyectos") or []) + [b])))))
         print("Tu página: %s (borrador: %s)" % (url, ub))
         return 0
+    if orden == "navegador":  # taller.py navegador: el Brave de Ruben, con ventana, para que el dueño entre a una cuenta
+        nav = [sys.executable, os.path.join(AQUI, "navegador.py")]
+        subprocess.run(nav + ["cerrar"], capture_output=True)  # el de Ruben (sin ventana) suelta el perfil
+        c = cargar()
+        r = subprocess.run(caja(c, carpeta(c) or None) + nav + ["abrir", "--ver"], cwd=carpeta(c) or None)
+        if r.returncode == 0:
+            print("Entra con tus manos a la cuenta de Ruben en esa ventana (la contraseña no se la das a nadie). Cuando termines, "
+                  "ciérrala: Ruben la usa sin ventana.")
+        return r.returncode
     if orden == "proyecto":  # taller.py proyecto <carpeta>: Ruben también puede trabajar ahí
         ruta = os.path.realpath(os.path.expanduser(args[1])) if len(args) > 1 else ""
         if not os.path.isdir(ruta):
@@ -3489,11 +3686,12 @@ def cli(args):
         print("Ruben puede trabajar en: %s" % ", ".join(proyectos(cargar())))
         return 0
     print("Comandos: estado · ruben · whatsapp · pasarela · codigo · encender · apagar · proyecto <carpeta> · sistema <carpeta> · "
-          "sitio <carpeta> <url> · verificacion", file=sys.stderr)
+          "sitio <carpeta> <url> · navegador · verificacion", file=sys.stderr)
     return 2
 
 
-ORDENES = ("estado", "ruben", "whatsapp", "pasarela", "codigo", "verificacion", "encender", "apagar", "proyecto", "sistema", "sitio", "ayuda")
+ORDENES = ("estado", "ruben", "whatsapp", "pasarela", "codigo", "verificacion", "encender", "apagar", "proyecto", "sistema", "sitio", "navegador",
+           "ayuda")
 
 
 def atajo():

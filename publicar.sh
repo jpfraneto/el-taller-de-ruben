@@ -32,10 +32,10 @@ main() {
 
   # El servidor: su plantilla + la memoria negocio/ de os/plantilla
   mkdir -p "$TMPD/s/servidor/plantilla"
-  cp "$os/servidor/taller.py" "$os/servidor/hilo.py" "$os/servidor/guardia.py" "$os/servidor/panel.html" "$os/servidor/panel-avanzado.html" "$os/servidor/maestro.md" "$os/servidor/PLANO.md" "$os/servidor/atencion.md" "$os/servidor/instalar.sh" "$TMPD/s/servidor/"
+  cp "$os/servidor/taller.py" "$os/servidor/hilo.py" "$os/servidor/guardia.py" "$os/servidor/correo.py" "$os/servidor/navegador.py" "$os/servidor/panel.html" "$os/servidor/panel-avanzado.html" "$os/servidor/maestro.md" "$os/servidor/PLANO.md" "$os/servidor/atencion.md" "$os/servidor/instalar.sh" "$TMPD/s/servidor/"
   mkdir -p "$TMPD/s/servidor/pasarela"; cp "$os/servidor/pasarela/index.js" "$TMPD/s/servidor/pasarela/"
   cp -R "$os/servidor/plantilla/." "$TMPD/s/servidor/plantilla/"; cp -R "$os/plantilla/negocio" "$os/plantilla/.claude" "$TMPD/s/servidor/plantilla/"
-  python3 -m py_compile "$TMPD/s/servidor/taller.py" "$TMPD/s/servidor/hilo.py" "$TMPD/s/servidor/guardia.py"; rm -rf "$TMPD/s/servidor/__pycache__"; bash -n "$os/servidor/instalar.sh"
+  python3 -m py_compile "$TMPD/s/servidor/taller.py" "$TMPD/s/servidor/hilo.py" "$TMPD/s/servidor/guardia.py" "$TMPD/s/servidor/correo.py" "$TMPD/s/servidor/navegador.py"; rm -rf "$TMPD/s/servidor/__pycache__"; bash -n "$os/servidor/instalar.sh"
   find "$TMPD/s" -exec touch -t 202601010000 {} +   # fechas fijas: mismo contenido → mismos bytes
   COPYFILE_DISABLE=1 tar --exclude .DS_Store -cf - -C "$TMPD/s" servidor | gzip -n -9 >"$TMPD/servidor.tar.gz"
 
