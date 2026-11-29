@@ -83,6 +83,7 @@ ATRASO = int(os.environ.get("TALLER_ATRASO_SEG") or 300)  # un mensaje que esper
 JUNTAR = float(os.environ.get("TALLER_JUNTAR_SEG") or 5)  # antes de responder, espera esto sin mensajes nuevos del dueño…
 JUNTAR_MAX = float(os.environ.get("TALLER_JUNTAR_MAX_SEG") or 25)  # …pero no más que esto desde el primero
 NAVEGADOR = os.path.join(BASE, ".navegador")  # el Brave de Ruben (su perfil, sus cookies): fuera del negocio y de git
+CHICO = os.path.join(BASE, ".chico")  # la carpeta vacía donde corre el modelo chico del hilo: la caja la deja leer
 
 _lock = threading.RLock()
 _hay_trabajo = threading.Event()
@@ -837,7 +838,7 @@ def perfil_aislamiento(c=None, abre=False, confirmado=False):
                     en("Library", "Caches"), en("Library", "Keychains"), os.path.realpath(AQUI),
                     os.path.realpath(os.path.join(AQUI, "..", ".python")), os.path.realpath(os.path.join(AQUI, "..", ".reels")),
                     en(".config", "git"), en(".gitconfig"), en(".claude.json"), os.path.realpath(CODEX_HOME),
-                    os.path.realpath(NAVEGADOR)]
+                    os.path.realpath(NAVEGADOR), os.path.realpath(CHICO)]
     credenciales = [en("Library", "Preferences", ".wrangler"), en(".config", ".wrangler")]
     lee = neg + proyectos(c) + ([sis] if sis else []) + herramientas + (credenciales if confirmado else [])
     escribe = neg + proyectos(c) + ([sis] if abre and sis else []) + [
@@ -894,7 +895,8 @@ def caja_linux(c, cwd=None, abre=False, confirmado=False):
     neg = [os.path.realpath(carpeta(c))] if carpeta(c) else []
     lee = ([sis] if sis else []) + [en(".claude"), en(".claude.json"), en(".local"), en(".cache"), en(".npm"), en(".bun"),
                                     en(".nvm"), en(".config", "git"), en(".gitconfig"), os.path.realpath(AQUI), os.path.realpath(CODEX_HOME),
-                                    os.path.realpath(os.path.join(AQUI, "..", ".python")), os.path.realpath(os.path.join(AQUI, "..", ".reels"))]
+                                    os.path.realpath(os.path.join(AQUI, "..", ".python")), os.path.realpath(os.path.join(AQUI, "..", ".reels")),
+                                    os.path.realpath(CHICO)]
     escribe = neg + proyectos(c) + ([sis] if abre and sis else []) + [
         en(".claude"), en(".claude.json"), en(".local", "state"), en(".cache"), en(".npm"), en(".bun"), os.path.realpath(CODEX_HOME),
         os.path.realpath(NAVEGADOR)]
@@ -1320,7 +1322,7 @@ def hilo_de(c):
 def pensar_chico(c, sistema, prompt, esquema):
     """El modelo chico del hilo (la puerta y los cortes): sin herramientas ni sesión, en una carpeta vacía, dentro de la
     caja y con la IA del dueño (su suscripción): Haiku, o el luna de Codex. → el JSON del esquema, o None."""
-    vacia = os.path.join(BASE, ".chico")
+    vacia = CHICO
     os.makedirs(vacia, exist_ok=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("TALLER_", "ELTALLER_"))}
     env["DISABLE_AUTOUPDATER"] = "1"
@@ -1345,6 +1347,9 @@ def pensar_chico(c, sistema, prompt, esquema):
                "--no-session-persistence", "--setting-sources", ""]
         r = subprocess.run(caja(c, vacia) + cmd, cwd=vacia, env=env, stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=180)
+        if not r.stdout.strip():  # claude no arrancó (la caja, la sesión): lo que dijo, no un "Expecting value" que no dice nada
+            evento("El modelo chico no respondió: %s" % (" ".join(r.stderr.split())[-300:] or "sin salida"), "aviso")
+            return None
         j = json.loads(r.stdout)
         if j.get("is_error"):
             return None
