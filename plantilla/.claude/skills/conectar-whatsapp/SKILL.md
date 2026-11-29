@@ -17,7 +17,7 @@ dile que lo cambie en Meta y sigue.
 ~/ElTaller/taller estado    # qué falta, en orden (JSON, sin secretos). Empieza por aquí y vuelve aquí después de cada paso.
 ```
 
-Si `~/ElTaller/taller` no existe: falta la línea de El Taller (`curl -fsSL https://eltallerderuben.cl/instalar | bash`). Abre el panel
+Si `~/ElTaller/taller` no existe: falta la línea de El Taller (`curl -fsSL https://turuben.cl/instalar | bash`). Abre el panel
 (localhost:4747), y en el panel: Claude instalado y con sesión, y el negocio con nombre.
 
 ## 1. La app de Meta del dueño (unos 30 min, la primera vez)

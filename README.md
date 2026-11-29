@@ -7,7 +7,7 @@ página, hace tus reels, ordena lo que sabe de tu negocio, y lo que hace te lo e
 Es gratis. Lo único que pagas es tu IA, directo a quien te la vende.
 
 ```
-curl -fsSL https://eltallerderuben.cl/instalar | bash
+curl -fsSL https://turuben.cl/instalar | bash
 ```
 
 En un Mac, pégalo en la Terminal: se abre tu panel y ahí sigues con botones. En un servidor Linux (Ubuntu o Debian),
@@ -33,6 +33,11 @@ tu teléfono ◀──────────────── respuesta ◀�
   escribe en la carpeta de tu negocio y poco más; no lee tus llaves ni tus secretos.
 - **Lo que no se deshace espera tu sí.** Publicar, pagar, borrar de a muchos, escribirle a otros: Rubén lo deja listo
   y te pregunta. `guardia.py` frena esos comandos sin tu sí.
+- **Una sola conversación, que no se olvida.** Para ti es un solo chat largo; a la IA le llega en tramos cortos
+  (`hilo.py`). Un modelo chico decide si un mensaje es para la IA (un "gracias" recibe 👍 sin gastarla), y al cerrar un
+  tramo anota lo importante en `memoria.md`. El tramo nuevo parte con esa memoria, por dónde iban y lo que pediste tal
+  cual. Los mensajes que mandas seguidos se juntan, lo que escribes mientras trabaja le llega (`correo.py`), y «para»
+  lo detiene.
 - **Se actualiza solo**, y solo con paquetes firmados por El Taller.
 
 ## La semilla
@@ -46,11 +51,11 @@ de todo. Si no lo tienes, Rubén te entrevista el primer día y lo escribe conti
 | | |
 |---|---|
 | `install.sh` | la línea (Mac y Linux). Windows: `install.ps1` + `taller.ps1`, el instalador viejo, sin probar en un Windows de verdad |
-| `servidor/` | lo que corre en tu computador: `taller.py` (servidor, panel, cola, caja, adaptadores de IA, actualizaciones), `guardia.py`, `maestro.md` (cómo trabaja Rubén), el panel y `PLANO.md` (lo que Rubén tiene que ser en cualquier computador) |
+| `servidor/` | lo que corre en tu computador: `taller.py` (servidor, panel, cola, caja, adaptadores de IA, actualizaciones), `hilo.py` (la conversación en tramos y su memoria), `correo.py` (lo que llega mientras trabaja), `navegador.py` (su Brave, con perfil propio), `guardia.py`, `maestro.md` (cómo trabaja Rubén), el panel y `PLANO.md` (lo que Rubén tiene que ser en cualquier computador) |
 | `plantilla/` | la carpeta de un negocio recién nacido: su memoria (`negocio/`) y sus skills |
 | `reels/` | los reels en tu computador |
-| `puerta/` | eltallerderuben.cl: la página y desde donde se baja Rubén (`publicar.sh` deja ahí el paquete firmado) |
-| `reparto/` | reparto.eltallerderuben.cl, un Worker de Cloudflare: le lleva a cada computador los mensajes de su dueño (`/relay`), el bot de Telegram, los códigos de pareo, el PIN y conectar con Meta. `cd reparto && npx wrangler deploy` |
+| `puerta/` | turuben.cl: la página y desde donde se baja Rubén (`publicar.sh` deja ahí el paquete firmado) |
+| `reparto/` | reparto.turuben.cl, un Worker de Cloudflare: le lleva a cada computador los mensajes de su dueño (`/relay`), el bot de Telegram, los códigos de pareo, el PIN y conectar con Meta. `cd reparto && npx wrangler deploy` |
 | `docs/` | historia |
 
 ## Publicar una versión (El Taller)
@@ -59,7 +64,7 @@ Subir `VERSION` en `servidor/taller.py`, una línea arriba en `servidor/novedade
 
 ```
 ./publicar.sh                                       # arma y firma; no publica
-cd puerta && npx wrangler deploy --env staging      # mirarlo en staging.eltallerderuben.cl
+cd puerta && npx wrangler deploy --env staging      # mirarlo en staging.turuben.cl
 cd puerta && npx wrangler deploy
 ```
 

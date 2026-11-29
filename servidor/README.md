@@ -1,21 +1,37 @@
-# El Taller · el servidor: Claude en el WhatsApp de tu negocio (v0.4.0)
+# El Taller · el servidor: Rubén en el computador del dueño (v0.14.2)
 
-El dueño no tiene (ni necesita) computador para hablar con Claude: le escribe por **WhatsApp o Instagram** al número
-de su negocio. Claude (o, más adelante, la IA que uses) corre en un **computador viejo** del negocio (el "servidor"), uno por negocio.
-Sin personaje ni nombre inventado: es Claude, trabajando para el negocio. Si se cae, el dueño
-sabe arreglarlo: está prendido, tiene internet, reiniciar. El panel lo dice en rojo.
+Lo que corre en el computador del dueño (un Mac, o un servidor Linux a su nombre), uno por negocio. El dueño le habla a
+**Rubén** por Telegram (`@elgalponderubenbot`) desde su teléfono; por debajo, Rubén es la IA que eligió el dueño
+(Claude Code o Codex, con **su** suscripción, nunca una clave de API), trabajando en la carpeta de su negocio. Si se cae,
+el dueño sabe arreglarlo: está prendido, tiene internet, reiniciar. En un Mac, el panel lo dice en rojo.
 
 ```
-teléfono del dueño ──WhatsApp/IG──▶ Meta ──aviso firmado──▶ túnel Cloudflare ──▶ :4748 /meta (este computador)
-                                                                                    │ ¿es el dueño? (número/cuenta asociados)
-                                                                                    ▼
-                                    claude -p --dangerously-skip-permissions, en ~/ElTaller/<negocio>/,
-                                    dentro de una caja (sandbox-exec) + prompt maestro (maestro.md)
-                                                                                    │
-teléfono del dueño ◀──────────────────────── Meta ◀────── respuesta ───────────────┘
+teléfono del dueño ──Telegram──▶ @elgalponderubenbot ──▶ el reparto (reparto.turuben.cl, sin IA)
+                                                           │ ¿es el dueño de este computador? si no, nada
+                                                           ▼  (cola; este computador pregunta: /relay?desde=N)
+                                          taller.py: junta los mensajes seguidos, la puerta de hilo.py decide si
+                                          es para la IA ("gracias" → 👍), transcribe audios (whisper-cli)
+                                                           ▼
+                        claude -p / codex, sin preguntar, en ~/ElTaller/<negocio>/, dentro de la caja
+                        (sandbox-exec / bubblewrap) + maestro.md + su tramo de conversación y memoria (hilo.py)
+                                                           │ >> CONFIRMAR: … → espera el sí (guardia.py)
+teléfono del dueño ◀──── 👀 al tomarlo, 👍 al responder ◀──┘
 ```
 
-## El bucle por WhatsApp, con todo del dueño (2026-11-17)
+Las piezas de hoy, además de lo que sigue más abajo:
+- **La conversación en tramos** (`hilo.py`, v0.14): para el dueño, un solo chat largo; a la IA le llega en sesiones
+  cortas. Un tramo se corta pasados 150k tokens leídos, 30 turnos, una hora quieto (el caché ya venció) siendo grande,
+  un cambio de tema, o 6 h quieto. El nuevo parte con `memoria.md`, el resumen de dónde iban, los últimos intercambios
+  y lo que pidió el dueño tal cual. Un modelo chico hace la puerta y la memoria.
+- **Mientras trabaja** (`correo.py`, v0.14.2): lo que el dueño escribe durante una tarea le llega a Rubén sin esperar,
+  Rubén le puede escribir antes de terminar, y «para» la detiene.
+- **Su navegador** (`navegador.py`, v0.14.2): Brave con un perfil propio de Rubén (`~/ElTaller/.navegador`), dentro de
+  la caja; nunca el del dueño.
+- **Cambiar el sistema** (`>> SISTEMA: …`): tocar el código de El Taller pide el PIN del dueño.
+- **WhatsApp e Instagram** del negocio siguen siendo posibles (las secciones de abajo), pero el camino principal es
+  Telegram.
+
+## WhatsApp del negocio, con todo del dueño (2026-11-17)
 El camino por El Taller (`/conectar`, Embedded Signup) está **bloqueado por Meta** hasta que El Taller sea Tech Provider.
 El camino que sí anda, y que no nos necesita: **la app de Meta del dueño** (sin verificación de negocio ni revisión de Meta:
 es su propio número) + **su pasarela** (`pasarela/index.js`, un Worker en su Cloudflare, sin IA) + este computador.
@@ -35,14 +51,14 @@ su WhatsApp ◀─────────────────────�
   `guardia.py` (hook de Claude Code) frena esos comandos sin ese permiso. Es una baranda: la regla está en `maestro.md`.
 - **La caja** ahora también limita dónde escribe: dentro de la casa del usuario, solo la carpeta del negocio, los proyectos
   de `taller proyecto <carpeta>` y lo que necesitan sus herramientas (sesión de Claude, cachés).
-- **Agente**: `correr_agente()` recibe un pedido; hoy hay un adaptador (Claude Code, `agente_claude`). Otro agente = otra
-  función en `AGENTES` + `"agente"` en la config.
-- **Probar todo sin Meta**: `python3 os/servidor/prueba_bucle.py` (pasarela real en `wrangler dev`, Claude real, Meta falso).
+- **Agente**: `correr_agente()` recibe un pedido; hay dos adaptadores (Claude Code, `agente_claude`, y Codex,
+  `agente_codex`). Otro agente = otra función en `AGENTES`, una entrada en `IAS` + `"agente"` en la config.
+- **Probar todo sin Meta**: `python3 servidor/prueba_bucle.py` (pasarela real en `wrangler dev`, Claude real, Meta falso).
 
 ## Linux: el servidor del dueño, un VPS a su nombre (v0.13.0, 2026-11-22)
 Para el dueño que no tiene Mac (Iván, Umbral Sur): su computador es un VPS que arrienda él (su cuenta, su tarjeta) y su
 teléfono es la pantalla. Root, en la consola web del VPS (Ubuntu 24.04 o Debian):
-`curl -fsSL https://eltallerderuben.cl/instalar | bash -s <código>` (la misma línea; `os/install.sh` → `linux()`).
+`curl -fsSL https://turuben.cl/instalar | bash -s <código>` (la misma línea; `install.sh` → `linux()`).
 - **Deja:** el usuario `taller` (Rubén, sin root) · El Taller como servicio `eltaller` de systemd · Claude Code con **su**
   cuenta (`claude auth login`: abre el link en su teléfono y pega el código; El Taller nunca ve su sesión, ver
   `hosted-ruben-byok` en la memoria) · bubblewrap (la caja) · Caddy con https automático. 2 GB de swap si tiene <2 GB.
@@ -99,7 +115,7 @@ Regla: **no hay admin**. Cada Rubén responde solo al dueño de su negocio; ning
   contó (`negocio/contexto-inicial.md`), con git.
 - Nombres viejos que quedan por compatibilidad (datos ya guardados): `negocio/amigo.md` (hoy: qué hace Claude sin preguntar
   y los canales del negocio), la clave `"amigo"` de la config y de la ventana, `/api/amigo`, `de="amigo"` en los registros,
-  `amigo.sb` (el perfil de la caja). No hay nombre ni "voz": si un `amigo.md` viejo los trae, Claude no los usa.
+  `amigo.sb` (el perfil de la caja). El nombre es Rubén (en `maestro.md` y `plantilla/CLAUDE.md`), no el de un `amigo.md` viejo.
 - `instalar.sh`: herramientas de Apple, copia a `~/ElTaller/.servidor`, Claude (instalador oficial + login), arranque con launchd
   (`taller.py --arranque`: arranca al iniciar sesión y se levanta si se cae) y abre el panel.
 
@@ -121,7 +137,7 @@ Regla: **no hay admin**. Cada Rubén responde solo al dueño de su negocio; ning
 Cada minuto (cada 3 si nada cambió) publica en la web del negocio: si Claude está encendido (`amigo.nombre` va fijo en "Claude", por compatibilidad), hora del último
 mensaje, contadores de hoy, `publico.md` (desde el primer `##`) y las líneas de `negocio/diario.md` (cada una con el sí del
 dueño). Nunca conversaciones ni datos de clientes. Para jpfraneto.com: `https://eltallerconjp.jpfraneto.com/api/ventana`
-(Worker `el-taller` en `os/web`, KV `VENTANA`); la clave está en `~/.config/eltaller/ventana.env` del Mac de JP y se pega
+(Worker `el-taller` en `os/web` del repo jpfraneto.com, KV `VENTANA`); la clave está en `~/.config/eltaller/ventana.env` del Mac de JP y se pega
 en el panel del Air (paso "Tu ventana en la web").
 
 ## Por qué la caja
@@ -136,7 +152,7 @@ Lo que la caja **no** impide: que lea o cambie la carpeta del negocio (es su mem
 ## Probar (sin Meta)
 ```
 TALLER_HOME=/tmp/t/home TALLER_PRIV=/tmp/t/priv TALLER_PANEL_PORT=4757 TALLER_WEBHOOK_PORT=4758 \
-TALLER_GRAPH_BASE=http://127.0.0.1:4799 TALLER_IG_BASE=http://127.0.0.1:4799 /usr/bin/python3 os/servidor/taller.py
+TALLER_GRAPH_BASE=http://127.0.0.1:4799 TALLER_IG_BASE=http://127.0.0.1:4799 /usr/bin/python3 servidor/taller.py
 ```
 Probado en este Mac (2026-11-10), con un Graph falso y Claude de verdad (haiku): panel 403 sin clave y con otro Host; token de Meta
 malo rechazado; verificación del webhook (token malo 403, bueno devuelve el challenge); firma mala 403; un desconocido no recibe
@@ -146,7 +162,8 @@ guardar en el panel no borra lo que Claude anotó; plist de launchd válido (`pl
 ## No probado / falta
 - Meta de verdad (necesita el chip, la app de Meta y el token del usuario del sistema), Instagram de verdad, el túnel de verdad.
 - `instalar.sh` completo y `--arranque` en el MacBook Air (no se instaló un servicio en el Mac de JP a propósito).
-- Audios, fotos: llegan como "[audio]"/"[foto]"; Claude todavía no los entiende.
-- Facturación: con la sesión de Claude de JP para su propio negocio está bien; para clientes, cada negocio con su propia clave de API.
+- Audios: se transcriben en el computador (whisper-cli, si `reels/instalar.sh` dejó el modelo); sin él, llegan como "[audio]".
+  Fotos y documentos se guardan en `negocio/material/` y Rubén recibe la ruta.
+- Facturación: cada dueño usa su propia suscripción (Claude o ChatGPT), con su cuenta; El Taller no paga ni ve su IA.
 - Instagram con cuentas de otros (no las de JP) necesita App Review de Meta.
 - El túnel necesita un dominio en Cloudflare (para JP: un subdominio de jpfraneto.com, que es un cambio de DNS que hace JP).

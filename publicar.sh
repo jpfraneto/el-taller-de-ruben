@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Arma lo que se publica de Rubén en puerta/puerta/ (los archivos de eltallerderuben.cl). No publica: imprime el comando.
+# Arma lo que se publica de Rubén en puerta/puerta/ (los archivos de turuben.cl). No publica: imprime el comando.
 #   puerta/puerta/taller.sh         = os/install.sh (la línea: Python propio + el panel, y lo abre en el navegador)
 #   puerta/puerta/taller/version.json = la versión de taller.py + os/servidor/novedades.txt (el aviso "hay una versión nueva")
 #   puerta/puerta/taller.ps1        = os/taller.ps1: arranque ASCII que baja y corre taller/install.ps1
@@ -86,7 +86,7 @@ PY
 
   echo
   echo "Para publicar, cuando JP lo decida:"
-  echo "  cd $raiz/puerta && npx wrangler deploy --env staging   # mirar staging.eltallerderuben.cl"
+  echo "  cd $raiz/puerta && npx wrangler deploy --env staging   # mirar staging.turuben.cl"
   echo "  cd $raiz/puerta && npx wrangler deploy"
 }
 

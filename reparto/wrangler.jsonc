@@ -1,5 +1,5 @@
 {
-  // El reparto de Rubén · reparto.eltallerderuben.cl: /relay, /ruben/*, /telegram, /conectar, /pin (src/worker.js).
+  // El reparto de Rubén · reparto.turuben.cl: /relay, /ruben/*, /telegram, /conectar, /pin (src/worker.js).
   // Deploy: cd reparto && npx wrangler deploy.
   // Secretos: META_APP_SECRET (conectar, la app "El Taller Con JP"), RUBEN_WA_TOKEN (usuario del sistema con
   //   whatsapp_business_messaging; los computadores nunca lo tienen), RUBEN_TG_TOKEN (@elgalponderubenbot), RUBEN_TG_SECRETO.
@@ -7,7 +7,9 @@
   "main": "src/worker.js",
   "compatibility_date": "2026-08-18",
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
-  "routes": [{ "pattern": "reparto.eltallerderuben.cl", "custom_domain": true }],
+  // reparto.eltallerderuben.cl: el nombre de antes. Los computadores con 0.14.1 o menos le preguntan ahí hasta que se
+  // actualizan (taller.py los muda solos a reparto.turuben.cl); sacarlo los deja sin mensajes.
+  "routes": [{ "pattern": "reparto.turuben.cl", "custom_domain": true }, { "pattern": "reparto.eltallerderuben.cl", "custom_domain": true }],
   // ruta:wa:<phone_number_id> y ruta:ig:<cuenta> → el cliente (el computador) que recibe sus avisos
   "kv_namespaces": [{ "binding": "RUTAS", "id": "e8ae0b1835484c8890da66357d6b978c" }],
   // La caja: un Durable Object por sesión, por cliente y uno "ruben" (quién es dueño de qué computador).

@@ -1,6 +1,6 @@
 #!/bin/bash
 # El Taller · los reels en este computador: una grabación al día → 1 a 5 reels que salen solos a su hora.
-#   curl -fsSL https://eltallerderuben.cl/taller/reels.sh | bash
+#   curl -fsSL https://turuben.cl/taller/reels.sh | bash
 #   … | bash -s -- --ensayo     (muestra qué haría, sin cambiar nada)
 #   … | bash -s -- --jp         (JP: El Taller mismo. Clona su repo privado en ~/code/jpfraneto.com y prepara
 #                                footage/tools ahí; sus episodios, su estilo y su historia vienen con el repo)
@@ -10,7 +10,7 @@
 set -uo pipefail
 
 R="$HOME/ElTaller/.reels"
-URL="${REELS_URL:-https://eltallerderuben.cl/taller/reels.tar.gz}"
+URL="${REELS_URL:-https://turuben.cl/taller/reels.tar.gz}"
 INTER_URL="https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip"
 INTER_SHA="9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e"
 MODEL="$HOME/models/whisper/ggml-large-v3-turbo.bin"
@@ -130,7 +130,7 @@ main() {
     esac
   fi
   local pendiente=""
-  command -v claude >/dev/null || pendiente="$pendiente\n  · Claude Code (planea los reels): curl -fsSL https://eltallerderuben.cl/instalar | bash   (o https://claude.ai/install.sh) y entra."
+  command -v claude >/dev/null || pendiente="$pendiente\n  · Claude Code (planea los reels): curl -fsSL https://turuben.cl/instalar | bash   (o https://claude.ai/install.sh) y entra."
   if [ "$JP" = 1 ] && [ ! -f "$HOME/.config/eltaller/instagram.env" ]; then
     pendiente="$pendiente\n  · Tus credenciales de Instagram: desde el otro Mac, AirDrop de ~/.config/eltaller/instagram.env (en Finder: ⌘⇧G y pega esa ruta),\n    y aquí: mkdir -p ~/.config/eltaller && mv ~/Downloads/instagram.env ~/.config/eltaller/"
   fi

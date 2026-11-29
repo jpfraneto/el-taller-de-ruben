@@ -1,13 +1,13 @@
 ﻿# El Taller · instalador del día 0 (Windows, PowerShell 5.1 o más nuevo). Versión 0.2.0
-#   irm https://eltallerderuben.cl/taller.ps1 | iex     (taller.ps1 es un arranque ASCII que baja este archivo: ver os/taller.ps1)
-#   Ensayo (muestra todo, no cambia nada):  $env:TALLER_ENSAYO=1; irm https://eltallerderuben.cl/taller.ps1 | iex
+#   irm https://turuben.cl/taller.ps1 | iex     (taller.ps1 es un arranque ASCII que baja este archivo: ver os/taller.ps1)
+#   Ensayo (muestra todo, no cambia nada):  $env:TALLER_ENSAYO=1; irm https://turuben.cl/taller.ps1 | iex
 #   Desde un archivo:  powershell -ExecutionPolicy Bypass -File install.ps1 -Ensayo
 # Pruebas: $env:TALLER_AUTO=1; $env:TALLER_NEGOCIO="Mi Negocio"; [$env:TALLER_DUENO, $env:TALLER_HOME]
 # Otras: $env:TALLER_FUENTE (carpeta con plantilla\), $env:TALLER_URL (os.tar.gz)
 # Todo va dentro de funciones y se llama al final: una descarga cortada no ejecuta medio script.
 
 $script:TallerVersion = '0.2.0'
-$script:UrlPaquete = 'https://eltallerderuben.cl/taller/os.tar.gz'
+$script:UrlPaquete = 'https://turuben.cl/taller/os.tar.gz'
 
 # ───────────────────────── ayudantes ─────────────────────────
 function Paso($n, $t) { Write-Host ''; Write-Host "── Paso $n · $t" -ForegroundColor Cyan }
@@ -367,7 +367,7 @@ function Invoke-ElTaller {
     $script:Modo = 'normal'; if ($script:Ensayo) { $script:Modo = 'ensayo' }; if ($script:Auto) { $script:Modo += '+auto' }
     $script:Perfil = $env:USERPROFILE; if (-not $script:Perfil) { $script:Perfil = $HOME }
     if ((Test-Path variable:IsWindows) -and -not $IsWindows -and $env:TALLER_FORZAR -ne '1') {  # TALLER_FORZAR=1: solo para probar en Mac/Linux
-        Ojo 'Esto no es Windows. En macOS o Linux usa:'; Cmd 'curl -fsSL https://eltallerderuben.cl/instalar | bash'; return
+        Ojo 'Esto no es Windows. En macOS o Linux usa:'; Cmd 'curl -fsSL https://turuben.cl/instalar | bash'; return
     }
     $script:Base = Join-Path $script:Perfil 'ElTaller'; if ($env:TALLER_HOME) { $script:Base = $env:TALLER_HOME }
     $script:Hoy = Get-Date -Format 'yyyy-MM-dd'

@@ -797,7 +797,7 @@
     });
     var x = CL.cuentas.filter(function (y) { return y.id === clSel; })[0], d = $("cl-det"); d.textContent = "";
     if (!x) { d.append(el("p", { class: "vacio", text: "Elige un cliente, o crea uno nuevo." })); return; }
-    var i = x.instalacion || {}, linea = i.codigo ? "curl -fsSL https://eltallerderuben.cl/instalar | bash -s " + i.codigo : "";
+    var i = x.instalacion || {}, linea = i.codigo ? "curl -fsSL https://turuben.cl/instalar | bash -s " + i.codigo : "";
     var base = "https://eltallerconjp.jpfraneto.com", slug = (x.instagram || x.id).toLowerCase();
     d.append(det("web", x.negocio || x.nombre || "Cliente", [x.nombre, x.instagram ? "@" + x.instagram : "", x.telefono].filter(Boolean).join(" · ") || "Sin datos de contacto", [
       ["30 días", estadoCli(x), x.reserva && !pagado(x) ? { t: "Confirmar pago", fn: function () { cl("confirmar", { id: x.id }, "Pago confirmado: su fecha quedó fija"); } } : null],

@@ -1,7 +1,7 @@
 #!/bin/bash
 # El Taller · una línea que deja todo andando y abre el panel en el navegador (Mac).
-#   curl -fsSL https://eltallerderuben.cl/instalar | bash                 (empieza de cero)
-#   curl -fsSL https://eltallerderuben.cl/instalar | bash -s K7P2-QX9M    (con el código de su espacio: empieza con su negocio)
+#   curl -fsSL https://turuben.cl/instalar | bash                 (empieza de cero)
+#   curl -fsSL https://turuben.cl/instalar | bash -s K7P2-QX9M    (con el código de su espacio: empieza con su negocio)
 # Baja su propio Python (no hace falta nada instalado), el panel, lo deja arrancando solo y lo abre.
 # Todo lo demás (Claude, el negocio, WhatsApp) se hace en el panel, con botones. Volver a correrla actualiza.
 # Pruebas: TALLER_HOME=<carpeta> · TALLER_URL=<servidor.tar.gz> · TALLER_SIN_ARRANQUE=1 (sin launchd) · TALLER_NO_ABRIR=1
@@ -42,7 +42,7 @@ main() {
   printf '  %s✓%s Python\n' "$V" "$R"
 
   # El panel y el programa que atiende tu WhatsApp
-  curl -fsSL "${TALLER_URL:-https://eltallerderuben.cl/taller/servidor.tar.gz}" -o "$tmp/s.tgz"
+  curl -fsSL "${TALLER_URL:-https://turuben.cl/taller/servidor.tar.gz}" -o "$tmp/s.tgz"
   tar -xzf "$tmp/s.tgz" -C "$tmp"
   mkdir -p "$base/.servidor"
   cp -R "$tmp/servidor/." "$base/.servidor/"
@@ -99,7 +99,7 @@ main() {
 linux() {
   local codigo="${1:-${TALLER_CODIGO:-}}" u=taller h=/home/taller
   if [ "$(id -u)" != 0 ]; then
-    printf '\nEn un servidor Linux esta línea se corre como root. Prueba:\n  curl -fsSL https://eltallerderuben.cl/instalar | sudo bash -s %s\n\n' "$codigo"; exit 1
+    printf '\nEn un servidor Linux esta línea se corre como root. Prueba:\n  curl -fsSL https://turuben.cl/instalar | sudo bash -s %s\n\n' "$codigo"; exit 1
   fi
   command -v apt-get >/dev/null || { printf '\nPor ahora El Taller se instala en Ubuntu o Debian.\n\n'; exit 1; }
   if [ -n "$codigo" ] && ! printf '%s' "$codigo" | grep -Eq '^[A-Za-z0-9-]{8,24}$'; then
@@ -147,7 +147,7 @@ except Exception: print(False)' "$1" | grep -q True
   # El Taller
   local base="$h/ElTaller" priv="$h/.config/eltaller" tmp
   tmp="$(mktemp -d)"; trap "rm -rf '$tmp'" EXIT
-  curl -fsSL "${TALLER_URL:-https://eltallerderuben.cl/taller/servidor.tar.gz}" -o "$tmp/s.tgz"
+  curl -fsSL "${TALLER_URL:-https://turuben.cl/taller/servidor.tar.gz}" -o "$tmp/s.tgz"
   tar -xzf "$tmp/s.tgz" -C "$tmp"
   install -d -o "$u" -g "$u" -m 700 "$base" "$h/.config" "$priv"
   install -d -o "$u" -g "$u" "$base/.servidor"

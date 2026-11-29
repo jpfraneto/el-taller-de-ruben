@@ -66,8 +66,8 @@ GRAPH = (os.environ.get("TALLER_GRAPH_BASE") or "https://graph.facebook.com").rs
 IGRAPH = (os.environ.get("TALLER_IG_BASE") or "https://graph.instagram.com").rstrip("/")
 # El reparto de Rubén (reparto/ en este repo): le trae a este computador los mensajes de su dueño. Hasta 0.14.0 vivía en
 # eltallerconjp.jpfraneto.com, que todavía le pasa todo al reparto; cargar() cambia la dirección guardada.
-REPARTO = (os.environ.get("TALLER_REPARTO") or "https://reparto.eltallerderuben.cl").rstrip("/")
-REPARTO_VIEJO = "https://eltallerconjp.jpfraneto.com"
+REPARTO = (os.environ.get("TALLER_REPARTO") or "https://reparto.turuben.cl").rstrip("/")
+REPARTOS_VIEJOS = ("https://eltallerconjp.jpfraneto.com", "https://reparto.eltallerderuben.cl")  # se mudan solos a REPARTO
 CONFIG = os.path.join(PRIV, "config.json")
 LABEL = "com.eltaller.servidor"
 PLIST = os.path.join(HOME, "Library", "LaunchAgents", LABEL + ".plist")
@@ -149,7 +149,7 @@ def cargar():
             if not v or int(v.group(1)) < 27:  # Meta va en v27: las versiones viejas se apagan con el tiempo
                 c["meta"]["graph_version"] = "v27.0"
             tm = c["taller_meta"]  # el reparto se mudó (2026-11-27): el mismo cliente, la misma clave, el mismo cursor
-            if tm.get("tipo") != "propia" and (tm.get("base") or "").rstrip("/") == REPARTO_VIEJO:
+            if tm.get("tipo") != "propia" and (tm.get("base") or "").rstrip("/") in REPARTOS_VIEJOS:
                 tm["base"] = REPARTO
         else:
             guardar(c)
@@ -2683,8 +2683,8 @@ def version_firmada():
     return json.loads(cuerpo)
 
 
-VERSION_URL = os.environ.get("TALLER_VERSION_URL") or "https://eltallerderuben.cl/taller/version.json"
-PAQUETE_URL = os.environ.get("TALLER_URL") or "https://eltallerderuben.cl/taller/servidor.tar.gz"
+VERSION_URL = os.environ.get("TALLER_VERSION_URL") or "https://turuben.cl/taller/version.json"
+PAQUETE_URL = os.environ.get("TALLER_URL") or "https://turuben.cl/taller/servidor.tar.gz"
 
 
 def _num(v):

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # El Taller · instalador del día 0 (macOS y Linux). Versión 0.4.0
-#   curl -fsSL https://eltallerderuben.cl/instalar | bash
-#   curl -fsSL https://eltallerderuben.cl/instalar | bash -s -- --ensayo     (muestra todo, no cambia nada)
+#   curl -fsSL https://turuben.cl/instalar | bash
+#   curl -fsSL https://turuben.cl/instalar | bash -s -- --ensayo     (muestra todo, no cambia nada)
 # Pruebas: TALLER_AUTO=1 TALLER_NEGOCIO="Mi Negocio" [TALLER_DUENO=...] [TALLER_HOME=/tmp/x] bash install.sh
 # Otras: TALLER_FUENTE=<carpeta con plantilla/>  TALLER_URL=<os.tar.gz>
 # Todo va dentro de funciones y main se llama al final: una descarga cortada no ejecuta medio script.
 
 TALLER_VERSION="0.4.0"
-URL_PAQUETE_DEFECTO="https://eltallerderuben.cl/taller/os.tar.gz"
+URL_PAQUETE_DEFECTO="https://turuben.cl/taller/os.tar.gz"
 
 # ───────────────────────── ayudantes ─────────────────────────
 colores() {
@@ -119,7 +119,7 @@ paso_sistema() {
     Darwin) SO=mac; v="macOS $(sw_vers -productVersion 2>/dev/null)" ;;
     Linux)  SO=linux; v="$( (. /etc/os-release 2>/dev/null && printf '%s' "$PRETTY_NAME") || printf 'Linux')"
             grep -qi microsoft /proc/version 2>/dev/null && v="$v (dentro de Windows, WSL)" ;;
-    MINGW*|MSYS*|CYGWIN*) ojo "Esto es Windows. Usa en PowerShell:"; cmd "irm https://eltallerderuben.cl/taller.ps1 | iex"; exit 1 ;;
+    MINGW*|MSYS*|CYGWIN*) ojo "Esto es Windows. Usa en PowerShell:"; cmd "irm https://turuben.cl/taller.ps1 | iex"; exit 1 ;;
     *) ojo "No conozco este sistema ($(uname -s)). Avísale a JP."; exit 1 ;;
   esac
   ARQ="$(uname -m)"

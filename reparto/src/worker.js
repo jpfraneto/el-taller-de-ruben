@@ -1,4 +1,4 @@
-// El reparto de Rubén · reparto.eltallerderuben.cl: le lleva a cada computador los mensajes de SU dueño.
+// El reparto de Rubén · reparto.turuben.cl: le lleva a cada computador los mensajes de SU dueño.
 // Deploy: cd reparto && npx wrangler deploy. Vino de jpfraneto.com/os/web (2026-11-27), con su caja (los Durable Objects
 // Caja se transfirieron con todo lo que tenían: dueños, códigos, PINs, colas). eltallerconjp.jpfraneto.com sigue pasándole
 // aquí /relay, /ruben/*, /telegram, /conectar y /pin para los computadores que se instalaron antes.
@@ -556,7 +556,7 @@ export default class Reparto extends WorkerEntrypoint {
     if (p.startsWith("/ruben/")) return ruben(request, env, url);
     if (p === "/conectar" || p.startsWith("/conectar/")) return conectar(request, env, url);
     if (p === "/pin" || p.startsWith("/pin/")) return env.ASSETS.fetch(new Request(url.origin + "/pin/", request));
-    if (p === "/") return Response.redirect("https://eltallerderuben.cl/", 302);
+    if (p === "/") return Response.redirect("https://turuben.cl/", 302);
     return json({ error: "no existe" }, 404);
   }
   // RPC del Worker el-taller (service binding RUBEN)

@@ -1,8 +1,8 @@
-// eltallerderuben.cl and turuben.cl (2026-11-28, Rubén's new name: "tu Rubén"): Rubén's door (JP, 2026-11-18: Rubén is back, with a face; 2026-11-26: open, anyone pastes the line).
+// turuben.cl (2026-11-28, Rubén's new name: "tu Rubén"; eltallerderuben.cl before): Rubén's door (JP, 2026-11-18: Rubén is back, with a face; 2026-11-26: open, anyone pastes the line).
 // "/" is the door (puerta/), "/instalar" is the one-line installer, /taller/* the package and its signed version (publicar.sh),
 // reports go to jpfraneto.com, the rest of the old door (/espacio, /dominio, /pin…) to eltallerconjp,
 // and each <marca>.eltallerderuben.cl to its prototype on <marca>.jpfraneto.com.
-// staging.eltallerderuben.cl (wrangler env "staging"): the same site before it goes live, so JP sees the page, the OG
+// staging.turuben.cl (wrangler env "staging"): the same site before it goes live, so JP sees the page, the OG
 // preview and everything from his phone. It answers like the root domain and is never indexed.
 export default {
   async fetch(request, env) {
@@ -13,7 +13,7 @@ export default {
     // OG tags need absolute URLs: point them at staging, so the preview shows the image being tested, not the live one.
     if (!(h.get("content-type") || "").includes("text/html")) return new Response(r.body, { status: r.status, headers: h });
     h.delete("content-length");
-    const html = (await r.text()).replaceAll("https://eltallerderuben.cl/", "https://staging.eltallerderuben.cl/");
+    const html = (await r.text()).replaceAll("https://turuben.cl/", "https://staging.turuben.cl/");
     return new Response(html, { status: r.status, headers: h });
   },
 };

@@ -1,5 +1,7 @@
 {
-  // eltallerderuben.cl: Rubén's door (puerta/) and /instalar; brand subdomains redirect to <marca>.jpfraneto.com (src/worker.js).
+  // turuben.cl: Rubén's door (puerta/) and /instalar. eltallerderuben.cl is the old name: its door redirects to turuben.cl, but
+  // /instalar and /taller/* keep answering there for the Rubéns installed before 0.14.2, which update from it; its brand
+  // subdomains redirect to <marca>.jpfraneto.com (src/worker.js). The worker names are internal and stay.
   // public/ and quest-dominio/ are the old door and the domain tutorial, kept for reference; not deployed.
   "name": "eltallerderuben",
   "main": "src/worker.js",
@@ -23,12 +25,12 @@
     { "pattern": "lajunta.eltallerderuben.cl", "custom_domain": true },
     { "pattern": "aubel.eltallerderuben.cl", "custom_domain": true }
   ],
-  // Staging: the env below is https://staging.eltallerderuben.cl, its own worker with the same code and assets (noindex).
+  // Staging: the env below is https://staging.turuben.cl, its own worker with the same code and assets (noindex).
   // Deploy with --env staging, check it there from the phone, then deploy without --env to take it live.
   "env": {
     "staging": {
       "name": "eltallerderuben-staging",
-      "routes": [{ "pattern": "staging.eltallerderuben.cl", "custom_domain": true }]
+      "routes": [{ "pattern": "staging.turuben.cl", "custom_domain": true }]
     }
   }
 }
