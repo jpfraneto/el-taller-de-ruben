@@ -26,6 +26,9 @@ async function responder(request, env) {
     const resto = url.pathname + url.search;
     if (sub && sub !== "www") return Response.redirect(`https://${sub}.jpfraneto.com${resto}`, 301);
     if (url.hostname.startsWith("www.")) return Response.redirect(`https://${host.slice(4)}${resto}`, 301);
+    // eltallerderuben.cl is forgotten (JP, 2026-11-28: "ahora es turuben.cl"): its door sends people there. /instalar and
+    // /taller/* keep answering, because the Rubéns already installed update from here.
+    if (/^eltallerderuben\.(cl|jpfraneto\.com)$/.test(url.hostname) && url.pathname === "/") return Response.redirect(`https://turuben.cl/${url.search}`, 301);
     // Rubén se publica aquí (publicar.sh escribe puerta/taller.sh y puerta/taller/*): la línea, el paquete y su versión firmada
     if (url.pathname === "/instalar" || url.pathname === "/taller.sh" || url.pathname === "/taller.ps1") {
       const r = await env.ASSETS.fetch(new Request(new URL(url.pathname === "/instalar" ? "/taller.sh" : url.pathname, url), request));

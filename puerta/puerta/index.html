@@ -9,7 +9,7 @@
 <meta property="og:site_name" content="Rubén">
 <meta property="og:title" content="Rubén · tu ayudante con IA">
 <meta property="og:description" content="Le escribes por Telegram y él trabaja en tu negocio. Gratis, o 30 días con JP.">
-<meta property="og:image" content="https://eltallerderuben.cl/img/og.jpg">
+<meta property="og:image" content="https://turuben.cl/img/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#e9dfcb">
 <link rel="icon" href="/img/icono.jpg">
@@ -97,15 +97,15 @@
 
   <section class="abre" id="gratis" hidden aria-live="polite">
     <p id="intro" data-t="intro">Abre la Terminal de tu Mac y pega esto:</p>
-    <div class="caja"><code id="cmd">curl -fsSL https://eltallerderuben.cl/instalar | bash</code><button type="button" id="copiar" data-t="copiar">copiar</button></div>
+    <div class="caja"><code id="cmd">curl -fsSL https://turuben.cl/instalar | bash</code><button type="button" id="copiar" data-t="copiar">copiar</button></div>
     <p class="fino" data-t="fino1">Necesitas tu propia cuenta de Claude o ChatGPT (esa la pagas tú). Después le hablas a Rubén por Telegram.
       ¿No tienes Mac? La misma línea en un servidor Linux, como root.</p>
   </section>
 
   <section class="abre" id="uno" hidden>
-    <p data-t="uno">30 días con JP, el creador de Rubén, trabajando en tu negocio.<br>El día 1, dos horas juntos; después, WhatsApp todo el mes. El día 30 queda funcionando y sigues tú.</p>
+    <p data-t="uno">30 días con JP, el creador de Rubén, trabajando en tu negocio.<br>El día 1, dos horas juntos; después, por chat todo el mes. El día 30 queda funcionando y sigues tú.</p>
     <p class="fino" id="libres" data-t="cupos">6 cupos al mes</p>
-    <a class="ir" data-t="ir" href="https://wa.me/56985491126?text=hola%20jp%2C%20quiero%20el%201%3A1%20para%20mi%20negocio%3A%20%40" target="_blank" rel="noopener">escríbele a JP por WhatsApp →</a>
+    <a class="ir" id="pagar" data-t="ir" href="https://mpago.li/2ecWpft" target="_blank" rel="noopener">pagar US$1.618 →</a>
   </section>
 </main>
 <script>
@@ -117,8 +117,8 @@
     p1: "Free", p1s: "you install it", p2: "With JP", p2s: "30 days together in your business",
     intro: "Open the Terminal on your Mac and paste this:", copiar: "copy", copiado: "copied",
     fino1: "You need your own Claude or ChatGPT account (you pay for that one). Then you talk to Rubén on Telegram. No Mac? The same line on a Linux server, as root.",
-    uno: "30 days with JP, the founder of Rubén, working on your business.<br>Day 1, two hours together; after that, WhatsApp all month. On day 30 it's running and you take it from there.",
-    cupos: "6 spots a month", ir: "write JP on WhatsApp →", codigo: "Your code is already in it (it works once). Open the Terminal on your Mac and paste this:",
+    uno: "30 days with JP, the founder of Rubén, working on your business.<br>Day 1, two hours together; after that, chat all month. On day 30 it's running and you take it from there.",
+    cupos: "6 spots a month", ir: "pay US$1.618 →", codigo: "Your code is already in it (it works once). Open the Terminal on your Mac and paste this:",
     libres: (d, c) => `${d} of ${c} spots open this month`, lleno: "this month is full", otro: "Español",
   }, es: { copiado: "copiado", codigo: "Tu código ya va adentro (sirve una vez). Abre la Terminal de tu Mac y pega esto:",
     libres: (d, c) => `${d} de ${c} cupos libres este mes`, lleno: "este mes ya está lleno", otro: "English" } };
@@ -139,10 +139,13 @@
     pintar();
   });
 
-  // the address on top and in the line: whichever of Rubén's two domains this is
-  const H = /(^|\.)turuben\.cl$/.test(location.hostname) ? "turuben.cl" : "eltallerderuben.cl";
-  $("sitio").textContent = H;
-  $("cmd").textContent = `curl -fsSL https://${H}/instalar | bash`;
+  // The 1:1 button pays, nothing else (JP, 2026-11-28): from Latin America with Mercado Pago (CLP 1.500.000), from anywhere
+  // else with Stripe (US$1.618). The country comes from Cloudflare; until it answers, Mercado Pago.
+  const LATAM = "AR BO BR CL CO CR CU DO EC GT HN MX NI PA PE PR PY SV UY VE".split(" ");
+  fetch("/cdn-cgi/trace").then((r) => r.text()).then((t) => {
+    const pais = (t.match(/^loc=(\w+)$/m) || [])[1];
+    if (pais && !LATAM.includes(pais)) $("pagar").href = "https://buy.stripe.com/aFa5kEd17gDy9McbMyaVa02";
+  }).catch(() => {});
 
   function abrir(cual) {
     [["b-gratis", "gratis"], ["b-1a1", "uno"]].forEach(([b, s]) => {
