@@ -24,10 +24,13 @@ está aquí, en `negocio/`, no en tu cabeza. Instalado con El Taller el {{FECHA}
 - **Decisiones** (algo que se eligió, con fecha): `negocio/decisiones.md`, formato
   `fecha · decisión · por qué · quién decidió`. **Siempre con el porqué**: si no lo sabes, pregúntalo.
 - Proyectos en curso: `proyectos.md`. Tareas: `tareas.md`. Preguntas abiertas: `preguntas.md`.
+- **Lo que necesitas de {{DUENO}} y lo que espera su sí**: `negocio/pendientes.md` (él lo ve en su computador como
+  «Te está esperando»). Una línea corta por cosa; márcala `[x]` cuando se resuelve.
 - **Material** para reels e historias (videos, fotos, audios, su música; los links se bajan aquí): `negocio/material/`.
 - **Equipo** (lo que tiene para grabar, con su link): `negocio/equipo.md`. Lo que le pidas grabar, con eso.
 - Cuentas (cuáles existen, de quién son): `cuentas.md`. **Sin contraseñas, claves ni tokens, nunca.**
 - **Canales** (el WhatsApp del negocio, su Instagram y en qué estado están): `negocio/amigo.md`.
+- Para conocer su marca desde su Instagram (la misión «Tu marca»: escribe `negocio/marca.md`), usa `/marca`.
 - Para guardar algo, usa `/recordar`. Para un resumen, `/mi-negocio`. Cuando {{DUENO}} te mande un plan
   (lo que quiere lograr y cómo), usa `/plan`. Para el mes de trabajo con JP (compartir esta carpeta en un repositorio
   privado de {{DUENO}}, y cerrarlo el día 30), usa `/compartir`. Para los reels (la grabación del día →

@@ -6,7 +6,7 @@
 #   puerta/puerta/taller/install.ps1 = os/install.ps1 (con su BOM UTF-8, para PowerShell 5.1)
 #   puerta/puerta/taller/os.tar.gz  = os/plantilla/ (incluye .claude/skills)
 #   puerta/puerta/taller/servidor.sh     = os/servidor/instalar.sh (el servidor del negocio, en un Mac viejo)
-#   puerta/puerta/taller/servidor.tar.gz = servidor/ (taller.py, panel.html, panel-avanzado.html, maestro.md, plantilla/ con negocio/ y .claude/skills)
+#   puerta/puerta/taller/servidor.tar.gz = servidor/ (taller.py, panel.html, panel-avanzado.html, maestro.md, img/ con las ilustraciones, plantilla/ con negocio/ y .claude/skills)
 #   puerta/puerta/taller/reels.sh        = os/reels/instalar.sh (los reels en el computador de cada dueño)
 #   puerta/puerta/taller/reels.tar.gz    = reels/tools/ (footage/tools: el pipeline de JP) + estilo-base.json + TASTE-base.md
 # Idempotente: si nada cambió, no reescribe nada. Solo toca esos archivos de puerta/puerta/.
@@ -32,10 +32,11 @@ main() {
 
   # El servidor: su plantilla + la memoria negocio/ de os/plantilla
   mkdir -p "$TMPD/s/servidor/plantilla"
-  cp "$os/servidor/taller.py" "$os/servidor/hilo.py" "$os/servidor/guardia.py" "$os/servidor/correo.py" "$os/servidor/navegador.py" "$os/servidor/panel.html" "$os/servidor/panel-avanzado.html" "$os/servidor/maestro.md" "$os/servidor/PLANO.md" "$os/servidor/atencion.md" "$os/servidor/instalar.sh" "$TMPD/s/servidor/"
+  cp "$os/servidor/taller.py" "$os/servidor/hilo.py" "$os/servidor/guardia.py" "$os/servidor/correo.py" "$os/servidor/navegador.py" "$os/servidor/telegram.py" "$os/servidor/panel.html" "$os/servidor/panel-avanzado.html" "$os/servidor/maestro.md" "$os/servidor/PLANO.md" "$os/servidor/atencion.md" "$os/servidor/instalar.sh" "$TMPD/s/servidor/"
   mkdir -p "$TMPD/s/servidor/pasarela"; cp "$os/servidor/pasarela/index.js" "$TMPD/s/servidor/pasarela/"
+  cp -R "$os/servidor/img" "$TMPD/s/servidor/"
   cp -R "$os/servidor/plantilla/." "$TMPD/s/servidor/plantilla/"; cp -R "$os/plantilla/negocio" "$os/plantilla/.claude" "$TMPD/s/servidor/plantilla/"
-  python3 -m py_compile "$TMPD/s/servidor/taller.py" "$TMPD/s/servidor/hilo.py" "$TMPD/s/servidor/guardia.py" "$TMPD/s/servidor/correo.py" "$TMPD/s/servidor/navegador.py"; rm -rf "$TMPD/s/servidor/__pycache__"; bash -n "$os/servidor/instalar.sh"
+  python3 -m py_compile "$TMPD/s/servidor/taller.py" "$TMPD/s/servidor/hilo.py" "$TMPD/s/servidor/guardia.py" "$TMPD/s/servidor/correo.py" "$TMPD/s/servidor/navegador.py" "$TMPD/s/servidor/telegram.py"; rm -rf "$TMPD/s/servidor/__pycache__"; bash -n "$os/servidor/instalar.sh"
   find "$TMPD/s" -exec touch -t 202601010000 {} +   # fechas fijas: mismo contenido → mismos bytes
   COPYFILE_DISABLE=1 tar --exclude .DS_Store -cf - -C "$TMPD/s" servidor | gzip -n -9 >"$TMPD/servidor.tar.gz"
 

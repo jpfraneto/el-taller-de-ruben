@@ -1,0 +1,168 @@
+"""El Taller · el Telegram de Rubén: el bot propio del dueño.
+
+El dueño lo crea en @BotFather (la primera misión) y pega el token en el panel; el token vive en la config privada,
+nunca en el negocio. Este computador le pregunta a Telegram (getUpdates, sin webhook): no hace falta nada público en el
+computador ni nada de El Taller en el medio. Quién manda lo decide taller.py: el que abrió el enlace con el código de
+pareo (t.me/<bot>?start=<código>) queda como dueño; a los demás el bot no les hace caso.
+
+Python puro, sin dependencias. No sabe del negocio ni de la IA: llamar, recibir y mandar.
+"""
+import json
+import mimetypes
+import os
+import re
+import urllib.error
+import urllib.request
+import uuid
+
+API = (os.environ.get("TALLER_TG_API") or "https://api.telegram.org").rstrip("/")
+MAX_TEXTO = 4000  # Telegram corta en 4096
+ARCHIVO_MAX = 50 << 20  # lo que deja subir la API de bots (bajar: 20 MB)
+TOKEN = re.compile(r"^\d{5,15}:[A-Za-z0-9_-]{30,50}$")
+
+
+class Error(Exception):
+    pass
+
+
+def _pedir(req, timeout):
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            j = json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            j = json.loads(e.read() or b"{}")
+        except ValueError:
+            j = {"description": "HTTP %s" % e.code}
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise Error("sin conexión con Telegram (%s)" % e) from None
+    if not j.get("ok"):
+        raise Error(j.get("description") or "Telegram no aceptó el pedido")
+    return j.get("result")
+
+
+def llamar(token, metodo, datos=None, timeout=40):
+    req = urllib.request.Request("%s/bot%s/%s" % (API, token, metodo), data=json.dumps(datos or {}).encode(),
+                                 headers={"Content-Type": "application/json"})
+    return _pedir(req, timeout)
+
+
+def yo(token):
+    """El bot de ese token ({id, username, first_name}), o Error con lo que el dueño tiene que corregir."""
+    token = (token or "").strip()
+    if not TOKEN.match(token):
+        raise Error("eso no parece un token: es una línea como 1234567890:AAE…, la que te dio @BotFather")
+    try:
+        return llamar(token, "getMe", timeout=20)
+    except Error as e:
+        if "Unauthorized" in str(e) or "Not Found" in str(e):
+            raise Error("Telegram no reconoce ese token: cópialo de nuevo desde @BotFather, entero") from None
+        raise
+
+
+def novedades(token, offset, espera=25):
+    """Los mensajes nuevos desde offset (espera hasta `espera` segundos si no hay nada)."""
+    return llamar(token, "getUpdates", {"offset": offset, "timeout": espera, "allowed_updates": ["message"]},
+                  timeout=espera + 15) or []
+
+
+# lo que manda el dueño → lo que entiende taller.py: el mismo [audio]/[foto]/… que WhatsApp
+def mensaje(u):
+    """Un update → {de, chat, privado, mid, id, texto, media, ts, nombre, start} o None si no es un mensaje."""
+    m = u.get("message")
+    if not m:
+        return None
+    de, chat = m.get("from") or {}, m.get("chat") or {}
+    texto, media = m.get("text") or "", None
+    for campo, tipo, mime in (("voice", "audio", "audio/ogg"), ("audio", "audio", "audio/mpeg"), ("video", "video", "video/mp4"),
+                              ("video_note", "video", "video/mp4"), ("document", "document", ""), ("sticker", "sticker", "image/webp")):
+        x = m.get(campo)
+        if x:
+            media = {"id": x["file_id"], "tipo": tipo, "mime": x.get("mime_type") or mime, "nombre": x.get("file_name") or ""}
+            break
+    if m.get("photo"):
+        media = {"id": m["photo"][-1]["file_id"], "tipo": "image", "mime": "image/jpeg", "nombre": ""}
+    if media:
+        nombre = {"audio": "audio", "image": "foto", "video": "video", "document": "documento", "sticker": "sticker"}[media["tipo"]]
+        texto = ("[%s] %s" % (nombre, m.get("caption") or "")).strip()
+    start = None
+    s = re.match(r"^/start(?:@\w+)?(?:\s+(\S+))?\s*$", texto)
+    if s:
+        start = s.group(1) or ""
+    return {"de": str(de.get("id", "")), "chat": str(chat.get("id", "")), "privado": chat.get("type") == "private",
+            "id": m.get("message_id"), "mid": "tg:%s:%s" % (chat.get("id"), m.get("message_id")), "texto": texto,
+            "media": media, "ts": float(m.get("date") or 0) or None, "nombre": de.get("first_name") or "", "start": start}
+
+
+def partir(texto, n=MAX_TEXTO):
+    texto, out = texto.strip(), []
+    while len(texto) > n:
+        corte = max(texto.rfind("\n\n", 0, n), texto.rfind("\n", 0, n), texto.rfind(". ", 0, n))
+        corte = corte + 1 if corte > n // 3 else n
+        out.append(texto[:corte].strip())
+        texto = texto[corte:].strip()
+    return out + ([texto] if texto else [])
+
+
+def negritas(texto):
+    """Lo que la IA escribe como *esto* o **esto** → negrita de Telegram (HTML). Lo demás, tal cual."""
+    t = texto.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    t = re.sub(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", r"<b>\1</b>", t)
+    return re.sub(r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])", r"<b>\1</b>", t)
+
+
+def enviar(token, chat, texto):
+    for parte in partir(texto):
+        try:
+            llamar(token, "sendMessage", {"chat_id": chat, "text": negritas(parte), "parse_mode": "HTML",
+                                          "link_preview_options": {"is_disabled": True}})
+        except Error as e:
+            if "parse" not in str(e).lower():
+                raise
+            llamar(token, "sendMessage", {"chat_id": chat, "text": parte, "link_preview_options": {"is_disabled": True}})
+
+
+def reaccion(token, chat, message_id, emoji):
+    """👀 al tomar un mensaje, 👍 al responder (si falla, no importa)."""
+    try:
+        llamar(token, "setMessageReaction", {"chat_id": chat, "message_id": int(message_id),
+                                             "reaction": [{"type": "emoji", "emoji": emoji}]}, timeout=10)
+    except (Error, ValueError, TypeError):
+        pass
+
+
+def escribiendo(token, chat):
+    try:
+        llamar(token, "sendChatAction", {"chat_id": chat, "action": "typing"}, timeout=10)
+    except Error:
+        pass
+
+
+def url_archivo(token, file_id):
+    """Dónde bajar un archivo que mandó el dueño (el link lleva el token: nunca se anota)."""
+    f = llamar(token, "getFile", {"file_id": file_id}, timeout=30)
+    if not f.get("file_path"):
+        raise Error("Telegram no deja bajar archivos de más de 20 MB por aquí")
+    return "%s/file/bot%s/%s" % (API, token, f["file_path"]), int(f.get("file_size") or 0)
+
+
+def mandar_archivo(token, chat, ruta, mime=""):
+    """Un archivo del negocio al chat: foto, video, nota de voz (.ogg), audio o documento."""
+    mime = mime or mimetypes.guess_type(ruta)[0] or "application/octet-stream"
+    if os.path.getsize(ruta) > ARCHIVO_MAX:
+        raise Error("pesa más de 50 MB")
+    ext = os.path.splitext(ruta)[1].lower()
+    metodo, campo = (("sendVoice", "voice") if ext in (".ogg", ".oga", ".opus") else
+                     ("sendPhoto", "photo") if ext in (".jpg", ".jpeg", ".png", ".webp") and os.path.getsize(ruta) < 10 << 20 else
+                     ("sendVideo", "video") if ext in (".mp4", ".mov") else
+                     ("sendAudio", "audio") if mime.startswith("audio/") else ("sendDocument", "document"))
+    borde = uuid.uuid4().hex.encode()
+    nombre = re.sub(r'["\r\n\\]', "", os.path.basename(ruta)).encode()
+    with open(ruta, "rb") as f:
+        datos = f.read()
+    cuerpo = b"--%s\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n%s\r\n" % (borde, str(chat).encode())
+    cuerpo += (b"--%s\r\nContent-Disposition: form-data; name=\"%s\"; filename=\"%s\"\r\nContent-Type: %s\r\n\r\n"
+               % (borde, campo.encode(), nombre, mime.encode())) + datos + b"\r\n--%s--\r\n" % borde
+    req = urllib.request.Request("%s/bot%s/%s" % (API, token, metodo), data=cuerpo,
+                                 headers={"Content-Type": "multipart/form-data; boundary=" + borde.decode()})
+    _pedir(req, 180)

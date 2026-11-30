@@ -51,11 +51,15 @@ def main():
         d = json.load(sys.stdin)
     except ValueError:
         return 0
-    if d.get("tool_name") != "Bash" or os.environ.get("ELTALLER_CONFIRMADO") == "1":
+    grok = "toolName" in d  # Grok Build habla el mismo protocolo, en camelCase, y frena con un "deny" por stdout
+    if (d.get("toolName") if grok else d.get("tool_name")) not in ("Bash", "run_terminal_command") \
+            or os.environ.get("ELTALLER_CONFIRMADO") == "1":
         return 0
-    razon = necesita_si((d.get("tool_input") or {}).get("command", ""))
+    razon = necesita_si((d.get("toolInput" if grok else "tool_input") or {}).get("command", ""))
     if not razon:
         return 0
+    if grok:
+        print(json.dumps({"decision": "deny", "reason": MENSAJE.format(razon=razon)}))
     print(MENSAJE.format(razon=razon), file=sys.stderr)
     return 2
 

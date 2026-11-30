@@ -39,8 +39,12 @@ try:  # la conversación en tramos (hilo.py, v0.14). Un computador que se actual
     import hilo  # actualización siguiente (el copiador de la 0.13 no lo conocía): mientras, una sola sesión, como antes.
 except ImportError:
     hilo = None
+try:  # el bot propio del dueño (0.15). Mismo cuidado que hilo.py: un copiador viejo no lo trae hasta la siguiente.
+    import telegram
+except ImportError:
+    telegram = None
 
-VERSION = "0.14.2"
+VERSION = "0.15.0"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -104,7 +108,10 @@ def _defecto():
         "negocio": {},
         "whatsapp": {"phone_number_id": "", "waba_id": "", "token": "", "numero": "", "nombre": "", "verificado_en": ""},
         "instagram": {"ig_user_id": "", "usuario": "", "token": "", "verificado_en": ""},
-        "dueno": {"whatsapp": [], "instagram": []},
+        "dueno": {"whatsapp": [], "instagram": [], "telegram": []},
+        # Su Rubén en Telegram: el bot que creó en @BotFather (la primera misión). El token nunca sale de aquí.
+        "telegram": {"token": "", "bot": "", "nombre": "", "id": "", "offset": 0, "verificado_en": "", "respondio_en": "",
+                     "error": ""},
         "codigo_pareo": "", "codigo_creado": 0,
         "atiende_clientes": False,
         "ventana": {"url": "", "clave": "", "ultimo_ok": "", "error": ""},
@@ -118,7 +125,7 @@ def _defecto():
         # La quest del dominio: su .cl en NIC.cl, apuntando a Cloudflare (lo revisa el panel contra el DNS de verdad)
         "dominio": {"nombre": "", "ns": [], "cloudflare": False, "revisado": "", "estado": ""},
         "amigo": {"nombre": "", "voz": "", "puede_solo": ""},  # clave vieja (compat); nombre/voz ya no se usan
-        "encendido": False,
+        "encendido": True,  # nace encendido (0.15): el que termina las misiones recibe respuesta al tiro
         "modelo": "",
         "agente": "",  # la IA que eligió el dueño en la puerta ("" = todavía ninguna)
         "aislamiento": True,
@@ -477,6 +484,26 @@ def wa_archivo(c, a, ruta):
     return nombre
 
 
+def tg_archivo(c, a, ruta):
+    """Un archivo del negocio al dueño por su bot (los mismos límites que por WhatsApp: solo lo que Ruben puede leer)."""
+    ruta, mime = archivo_para_dueno(c, ruta)
+    telegram.mandar_archivo(c["telegram"]["token"], a, ruta, mime)
+    return os.path.basename(ruta)
+
+
+def tg_reaccion(c, partes, emoji):
+    for x in partes:
+        mm = re.match(r"^tg:(-?\d+):(\d+)$", x.get("mid") or "")
+        if mm:
+            telegram.reaccion(c["telegram"]["token"], mm.group(1), mm.group(2), emoji)
+
+
+def tg_escribiendo(c, a, listo):  # Telegram borra el "escribiendo…" a los 5 s: se repite hasta que Ruben termina
+    while not listo.is_set():
+        telegram.escribiendo(c["telegram"]["token"], a)
+        listo.wait(4.5)
+
+
 def wa_tipo(mime, n):  # lo mismo que hace el reparto (os/web/src/meta.js waTipo)
     if mime in ("image/jpeg", "image/png") and n <= 5 << 20:
         return "image"
@@ -619,6 +646,13 @@ def codigo_nuevo():
     return c
 
 
+def mismo_codigo(c, texto):
+    """¿Es el código de pareo vigente? Con o sin «TALLER-», guiones, espacios o minúsculas: el dueño lo escribe a mano."""
+    def solo(t):
+        return re.sub(r"^TALLER", "", re.sub(r"[^A-Z0-9]", "", (t or "").upper()))
+    return codigo_vigente(c) and len(solo(texto)) == 8 and solo(texto) == solo(c["codigo_pareo"])
+
+
 def codigo_vigente(c):
     return bool(c.get("codigo_pareo")) and time.time() - float(c.get("codigo_creado") or 0) < CODIGO_VIGENCIA
 
@@ -728,7 +762,7 @@ def llego(canal, de, mid, texto, media=None, ts=None):
         else:
             evento("Mensaje del dueño con Claude apagado (no respondo): enciéndelo en el panel", "aviso")
         return
-    if codigo_vigente(c) and re.sub(r"\s+", "", texto).upper() == c["codigo_pareo"].upper():
+    if mismo_codigo(c, texto):
         def asociar(c):
             c["dueno"].setdefault(canal, [])
             if de not in c["dueno"][canal]:
@@ -738,7 +772,14 @@ def llego(canal, de, mid, texto, media=None, ts=None):
         evento("Dueño asociado por %s (%s)" % (canal, tapar(de)))
         anotar("conversacion.jsonl", de="sistema", canal=canal, texto="El dueño asoció este %s." % canal)
         avisar_pasarela_duenos(c)
-        if c["encendido"]:
+        if c["encendido"] and canal == "telegram" and not marca_lista(c):
+            encolar(canal, de, "dueno", mid, "[El Taller] %s acaba de abrir su Rubén en Telegram: es la primera vez que te escribe. "
+                    "Te puso de nombre «%s»: preséntate con ese nombre. "
+                    "Preséntate en dos o tres líneas, cálido y simple: eres su Rubén, trabajas en su computador para su negocio "
+                    "y te habla por aquí como a una persona (también con audios). Después pregúntale una sola cosa: con qué "
+                    "cuenta de Instagram lo vas a ayudar (la de su negocio). Cuando te la dé, haz la misión «Tu marca» con la "
+                    "skill /marca." % (c["negocio"].get("dueno") or "El dueño", c["telegram"].get("nombre") or "Rubén"), sistema=True)
+        elif c["encendido"]:
             encolar(canal, de, "dueno", mid, "[El Taller] %s acaba de conectar su %s con el de su negocio: es la primera vez que te "
                     "escribe por aquí. Salúdalo corto. Si ya hablaron antes (mira tu memoria), sigue donde "
                     "quedaron; si no, empieza el día cero." % (c["negocio"].get("dueno", "El dueño"), canal), sistema=True)
@@ -787,6 +828,16 @@ def codex_bin():
 
 
 CODEX_HOME = os.environ.get("CODEX_HOME") or os.path.join(HOME, ".codex")
+
+
+def grok_bin():
+    for p in (os.environ.get("TALLER_GROK"), shutil.which("grok"), os.path.join(HOME, ".grok", "bin", "grok")):
+        if p and os.path.exists(p):
+            return p
+    return ""
+
+
+GROK_HOME = os.environ.get("GROK_HOME") or os.path.join(HOME, ".grok")
 
 
 def _sb(ruta):  # una ruta dentro de un perfil de sandbox-exec
@@ -1192,18 +1243,82 @@ def agente_codex(c, p):
         raise RuntimeError((falla or r.stderr or r.stdout or "Codex no respondió")[-400:])
 
 
+def preparar_grok():
+    """Fuera de la caja: la guardia como hook global de Grok Build (~/.grok/hooks: los de la carpeta necesitan que alguien
+    confíe en ella a mano). Solo frena cuando la corre Rubén (ELTALLER_RUBEN=1): el Grok propio del dueño no cambia.
+    Grok lee CLAUDE.md y .claude/skills tal cual: las instrucciones del negocio son las mismas."""
+    py = shlex.quote(sys.executable or "/usr/bin/python3")
+    cmd = '[ "$ELTALLER_RUBEN" = 1 ] || exit 0; exec %s %s' % (py, shlex.quote(os.path.join(AQUI, "guardia.py")))
+    hooks = json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": cmd, "timeout": 10}]}]}}, indent=2) + "\n"
+    p = os.path.join(GROK_HOME, "hooks", "eltaller-guardia.json")
+    try:
+        if open(p, encoding="utf-8").read() == hooks:
+            return
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(hooks)
+
+
+def agente_grok(c, p):
+    """El adaptador de Grok Build (xAI, con la cuenta SuperGrok o X Premium+ del dueño). Como Codex, sin un "sistema"
+    aparte que respete todo: va con --rules. Con herramientas aprueba solo (la guardia frena lo que pide el sí); sin
+    herramientas (clientes), solo lee."""
+    b = grok_bin()
+    if not b:
+        raise RuntimeError("Grok no está instalado")
+    preparar_grok()
+    base = ["--output-format", "json", "--cwd", p["cwd"], "--rules", p["sistema"], "--no-subagents"]
+    base += ["--always-approve"] if p.get("herramientas") else ["--tools", "read_file,grep_search,list_dir", "--disable-web-search"]
+    if c.get("modelo_grok"):
+        base += ["-m", c["modelo_grok"]]
+    for intento in (0, 1):
+        s_ = p.get("sesion") if intento == 0 else ""
+        cmd = [b, "-p", p["prompt"]] + base + (["--resume", s_] if s_ else [])
+        confirmado = bool(p.get("confirmado"))
+        cmd = caja(c, p["cwd"], bool(p.get("abre_sistema")), confirmado) + cmd
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("TALLER_", "ELTALLER_"))}
+        env["ELTALLER_RUBEN"] = "1"
+        if confirmado:
+            env["ELTALLER_CONFIRMADO"] = "1"
+        try:
+            r = correr_ia(cmd, p["cwd"], env)
+        except subprocess.TimeoutExpired:
+            return "Me quedé pensando demasiado y se me cortó. ¿Me lo dices de nuevo, más corto?"
+        try:
+            j = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
+        except ValueError:
+            j = {}
+        if j.get("text") and j.get("type") != "error":
+            u = j.get("usage") or {}
+            anotar("uso.jsonl", canal=p.get("canal", "dueno"), costo=0.0, tokens=int(u.get("total_tokens") or 0))
+            if j.get("sessionId"):
+                p["guardar_sesion"](j["sessionId"])
+            return j["text"].strip()
+        falla = j.get("message") or ""
+        if s_ and intento == 0 and "sign" not in falla.lower():
+            evento("No pude retomar la conversación (%s); empiezo una nueva" % (falla or r.stderr[-200:]).strip(), "aviso")
+            continue
+        raise RuntimeError((falla or r.stderr or r.stdout or "Grok no respondió")[-400:])
+
+
 # La IA del dueño. Ruben es lo que se le da (maestro.md, la carpeta, las skills, guardia.py); el agente lo pone el dueño.
 # Un adaptador recibe un pedido {prompt, sistema, cwd, herramientas, dirs, sesion, guardar_sesion, confirmado, abre_sistema,
 # canal} y devuelve el texto final. Con "confirmado", el adaptador deja pasar lo que guardia.py frena (ELTALLER_CONFIRMADO=1);
 # con "abre_sistema", la caja deja escribir en la carpeta del sistema (solo ese turno: el dueño puso su PIN).
-AGENTES = {"claude": agente_claude, "codex": agente_codex}
+AGENTES = {"claude": agente_claude, "codex": agente_codex, "grok": agente_grok}
 
 # Las IAs que el dueño puede elegir en la puerta del panel (2026-11-23, JP: "you need AI to run this thing… we give the user
 # freedom to choose"). Siempre con su suscripción mensual, nunca una clave de API. Una IA nueva = un adaptador en AGENTES +
 # una fila aquí + cómo se instala y se entra (ia_info, instalar_ia, entrar_ia).
 IAS = [
     {"id": "claude", "nombre": "Claude", "de": "Anthropic", "necesita": "Claude Pro (US$20 al mes) o Max", "web": "https://claude.ai/upgrade"},
-    {"id": "codex", "nombre": "Codex", "de": "OpenAI", "necesita": "ChatGPT Plus o Pro", "web": "https://chatgpt.com/pricing"},
+    {"id": "codex", "nombre": "ChatGPT", "de": "OpenAI", "necesita": "ChatGPT Plus o Pro", "web": "https://chatgpt.com/pricing"},
+    {"id": "grok", "nombre": "Grok", "de": "xAI", "necesita": "SuperGrok o X Premium+", "web": "https://x.ai/grok"},
+    # Gemini: Google cortó la entrada con cuenta personal en su CLI (18-06-2026) y la pasó a Antigravity (agy), que todavía
+    # no responde bien sin terminal. Se ve, cerrada, hasta que haya cómo.
+    {"id": "gemini", "nombre": "Gemini", "de": "Google", "necesita": "Google AI Pro", "web": "https://gemini.google.com", "pronto": True},
 ]
 
 
@@ -1228,7 +1343,7 @@ def pensar(c, mensaje, confirmado=False, abre=False, tramo=None):
         c = cargar()
         with open(os.path.join(AQUI, "maestro.md"), encoding="utf-8") as f:
             maestro = f.read()
-        canal = {"whatsapp": "WhatsApp", "instagram": "Instagram", "panel": "el panel (prueba)"}.get(mensaje["canal"], "chat")
+        canal = {"whatsapp": "WhatsApp", "instagram": "Instagram", "telegram": "Telegram", "panel": "el panel (prueba)"}.get(mensaje["canal"], "chat")
         # Lo que cambia en cada mensaje (la hora, el canal) va en el mensaje, no aquí: si el principio de la sesión
         # cambia, su caché no sirve y cada mensaje se paga entero.
         maestro += "\n\n## Este negocio\nEl dueño se llama %s. Cada mensaje trae la fecha y por dónde llegó.\n" % (
@@ -1249,10 +1364,12 @@ def pensar(c, mensaje, confirmado=False, abre=False, tramo=None):
                         "Parar lo decide él, nunca tú.\n") % (py, shlex.quote(os.path.join(AQUI, "correo.py")), shlex.quote(cor),
                                                               py, shlex.quote(os.path.join(AQUI, "correo.py")), shlex.quote(cor))
         if os.path.exists(os.path.join(AQUI, "navegador.py")):
-            maestro += ("\n## Tu navegador\nTienes tu propio Brave, con tu perfil (tus sesiones, como tu Instagram; nunca el del "
-                        "dueño): `%s %s ir <url>`, después `texto`, `foto <archivo.png>` o `js <expresión>` (y `cerrar`). Si "
-                        "una página te pide entrar a una cuenta, no pidas la contraseña: dile al dueño que corra "
-                        "`~/ElTaller/taller navegador` en el computador y entre él.\n") % (py, shlex.quote(os.path.join(AQUI, "navegador.py")))
+            maestro += ("\n## Tu navegador\nTienes tu propio navegador, sin ventana y con tu perfil (nunca el del dueño): "
+                        "`%s %s ir <url>`, después `texto`, `foto <archivo.png>` o `js <expresión>` (y `cerrar`). La primera "
+                        "vez puede tardar un par de minutos (si el computador no tiene uno, lo baja). El dueño no tiene que "
+                        "saber que existe: nunca le pidas que abra, instale o entre a algo en un navegador. Si una página te "
+                        "pide entrar a una cuenta y no puedes ver lo que necesitas, pídele por el chat lo que te falta (unas "
+                        "capturas desde su teléfono, un link, el dato), nunca una contraseña.\n") % (py, shlex.quote(os.path.join(AQUI, "navegador.py")))
         s = sitio(c)
         if s.get("borrador"):
             maestro += ("\n## Su página (la sirve este computador)\n"
@@ -1440,7 +1557,12 @@ def bajar_media(c, media):
     """Lo que el dueño manda (foto, audio, video, documento) se guarda en su material: negocio/material/whatsapp/AAAA-MM-DD/.
     Meta da un link que vence en minutos; el archivo es lo que queda. Devuelve la ruta dentro de la carpeta."""
     w, ver = c["whatsapp"], c["meta"]["graph_version"]
-    if es_ruben(c):  # el archivo lo trae el reparto (el token de Rubén no está aquí)
+    if media.get("canal") == "telegram":  # su bot: el link lleva el token, así que no se anota en ningún lado
+        url, n = telegram.url_archivo(c["telegram"]["token"], media["id"])
+        if n > MEDIA_MAX:
+            raise RuntimeError("pesa más de 100 MB")
+        token, j = "", {"mime_type": media.get("mime", "")}
+    elif es_ruben(c):  # el archivo lo trae el reparto (el token de Rubén no está aquí)
         tm = c["taller_meta"]
         url, token = "%s/ruben/media?c=%s&id=%s" % (tm["base"].rstrip("/"), urllib.parse.quote(tm["cliente"]), urllib.parse.quote(media["id"])), tm["clave"]
         j = {"mime_type": media.get("mime", "")}
@@ -1454,12 +1576,12 @@ def bajar_media(c, media):
     mime = (j.get("mime_type") or media.get("mime") or "").split(";")[0].strip()
     nombre = re.sub(r"[^\w.-]+", "-", os.path.splitext(media.get("nombre") or "")[0])[:60].strip("-")
     ext = EXT.get(mime) or os.path.splitext(media.get("nombre") or "")[1][:6] or ""
-    rel = os.path.join("negocio", "material", "whatsapp", time.strftime("%Y-%m-%d"),
+    rel = os.path.join("negocio", "material", media.get("canal") or "whatsapp", time.strftime("%Y-%m-%d"),
                        "%s-%s-%s%s%s" % (time.strftime("%H%M%S"), MEDIA_NOMBRE.get(media["tipo"], "archivo"),
                                          re.sub(r"\W", "", media["id"])[-6:], "-" + nombre if nombre else "", ext))
     destino = os.path.join(carpeta(c), rel)
     os.makedirs(os.path.dirname(destino), exist_ok=True)
-    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + token, "User-Agent": "ElTaller/" + VERSION})
+    req = urllib.request.Request(url, headers=dict({"User-Agent": "ElTaller/" + VERSION}, **({"Authorization": "Bearer " + token} if token else {})))
     with urllib.request.urlopen(req, timeout=120) as r, open(destino + ".parte", "wb") as f:
         n = 0
         while True:
@@ -1668,6 +1790,10 @@ def enviar(c, canal, a, texto):
         wa_enviar(c, a, texto)
     elif canal == "instagram":
         ig_enviar(c, a, texto)
+    elif canal == "telegram":
+        telegram.enviar(c["telegram"]["token"], a, texto)
+        if not c["telegram"].get("respondio_en"):  # la misión «Salúdalo» se cumple con su primera respuesta
+            cambiar(lambda c2: c2["telegram"].update(respondio_en=ahora()))
 
 
 def texto_del_dueno(c, partes):
@@ -1707,7 +1833,7 @@ def atender(m):
     cliente = m.get("rol") == "cliente"
     tarea_estado(m["ids"], "trabajando")
     listo = threading.Event()
-    if not cliente and not m.get("sistema") and m["canal"] in ("whatsapp", "instagram"):
+    if not cliente and not m.get("sistema") and m["canal"] in ("whatsapp", "instagram", "telegram"):
         def todavia():
             if not listo.wait(AVISO_TRABAJANDO):
                 try:
@@ -1725,6 +1851,9 @@ def atender(m):
                 "%H:%M", time.localtime(float(m["partes"][0]["llego"]))))
         if m["canal"] == "whatsapp" and m.get("id"):
             wa_escribiendo(c, m["id"])
+        if m["canal"] == "telegram":  # 👀: lo vio; "escribiendo…" mientras trabaja
+            tg_reaccion(c, m["partes"], "👀")
+            threading.Thread(target=tg_escribiendo, args=(c, m["a"], listo), daemon=True).start()
         if cliente:
             crudo = pensar_cliente(c, {"canal": m["canal"], "a": m["a"], "texto": "\n\n".join(x["texto"] for x in m["partes"])})
         else:
@@ -1740,8 +1869,17 @@ def atender(m):
                     listo.set()
                     evento("El dueño escribió «%s»: no hace falta despertar a Ruben" % re.sub(r"\s+", " ", texto)[:60])
                     tarea_estado(m["ids"], "lista", respuesta="(acuse, sin IA)")
+                    if m["canal"] == "telegram":
+                        tg_reaccion(c, m["partes"], "👍")
                     return
                 tramo = (nuevo, tema)
+            if en_descanso(c) and not m.get("sistema"):
+                listo.set()
+                aviso = descansar(m, "", sigue=True)
+                enviar(cargar(), m["canal"], m["a"], aviso)
+                anotar("conversacion.jsonl", de="amigo", canal=m["canal"], texto=aviso)
+                tarea_estado(m["ids"], "lista", respuesta="(descansando: lo retoma solo)")
+                return
             if pc and not m.get("sistema"):
                 cambiar(lambda c2: c2.update(por_confirmar={}))  # cualquier mensaje del dueño responde (o deja atrás) la pregunta
             if confirmado:
@@ -1768,12 +1906,18 @@ def atender(m):
         listo.set()
         if respuesta:
             enviar(cargar(), m["canal"], m["a"], respuesta)
+        if m["canal"] == "telegram":
+            tg_reaccion(c, m["partes"], "👍")
         for ruta in archivos:  # después del texto, cada uno solo; si uno no sale, se le dice por qué
             try:
-                if m["canal"] != "whatsapp":
-                    raise ValueError("por aquí todavía no puedo mandar archivos, solo por WhatsApp")
-                nombre = wa_archivo(cargar(), m["a"], ruta)
+                if m["canal"] == "telegram":
+                    nombre = tg_archivo(cargar(), m["a"], ruta)
+                elif m["canal"] != "whatsapp":
+                    raise ValueError("por aquí todavía no puedo mandar archivos, solo por WhatsApp o Telegram")
+                else:
+                    nombre = wa_archivo(cargar(), m["a"], ruta)
                 evento("Le mandé al dueño %s" % ruta)
+                anotar("entregas.jsonl", id=secrets.token_hex(5), ruta=archivo_para_dueno(cargar(), ruta)[0], nombre=nombre, canal=m["canal"])
                 respuesta += "\n\n[archivo: %s]" % nombre
             except Exception as e:  # noqa: BLE001
                 evento("No pude mandarle %s: %s" % (ruta, e), "error")
@@ -1803,15 +1947,89 @@ def atender(m):
         tarea_estado(m["ids"], "error", error=str(e)[:1000])
         if not cliente:
             anotar("conversacion.jsonl", de="sistema", canal=m["canal"], texto="No pude responder: %s" % e)
+            # al dueño, nunca el error de adentro (Iván recibió 13 veces "You've hit your 5-hour limit": "¿te enfermaste?")
+            texto = (descansar(m, str(e)) if CUPO.search(str(e)) else
+                     "Se me enredó algo por dentro y no pude terminar esto. Quedó anotado. ¿Lo intento de nuevo?")
             try:  # que el dueño no quede esperando en silencio
-                enviar(cargar(), m["canal"], m["a"], "No pude terminar esto: se me cayó algo por dentro (%s). "
-                       "Lo dejé anotado. ¿Lo intento de nuevo?" % re.sub(r"\s+", " ", str(e))[:160])
+                enviar(cargar(), m["canal"], m["a"], texto)
+                anotar("conversacion.jsonl", de="amigo", canal=m["canal"], texto=texto)
             except Exception:  # noqa: BLE001
                 pass
     finally:
         listo.set()
         if correo:
             correo.join(15)  # lo que Ruben no alcanzó a ver vuelve a la cola antes de mirar la cola de nuevo
+
+
+CUPO = re.compile(r"hit your (?:\S+ )?limit|usage limit|limit reached|rate.?limit|quota|too many requests|\b429\b|out of credits|"
+                  r"credit balance", re.I)
+
+
+def fin_del_cupo(texto):
+    """Cuándo vuelve el cupo, por lo que dijo la IA: "resets 6pm", "try again at 6:04 PM", "try again in 2 hours 13
+    minutes". Si no lo dice, en una hora."""
+    t, ahora_ = texto.lower(), time.time()
+    m = re.search(r"(?:resets?|again at|until)\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m", t)
+    if m:
+        h = int(m.group(1)) % 12 + (12 if m.group(3) == "p" else 0)
+        lt = time.localtime(ahora_)
+        cuando = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, h, int(m.group(2) or 0), 0, 0, 0, -1))
+        return cuando + 86400 if cuando <= ahora_ else cuando
+    m = re.search(r"\bin\s+(\d+)\s*(hours?|hrs?|h|minutes?|mins?|m)\b(?:\s*(?:and\s+)?(\d+)\s*(?:minutes?|mins?|m)\b)?", t)
+    if m:
+        return ahora_ + int(m.group(1)) * (3600 if m.group(2).startswith("h") else 60) + int(m.group(3) or 0) * 60
+    return ahora_ + 3600
+
+
+def en_descanso(c):
+    return float((c.get("descanso") or {}).get("hasta") or 0) > time.time()
+
+
+def cuando_vuelve(hasta):
+    lt, hoy = time.localtime(hasta), time.localtime()
+    hhmm = time.strftime("%H:%M", lt)
+    if lt.tm_yday == hoy.tm_yday:
+        return "a las " + hhmm
+    if hasta - time.time() < 36 * 3600:
+        return "mañana a las " + hhmm
+    return "el %s a las %s" % (["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"][lt.tm_wday], hhmm)
+
+
+def descansar(m, error, sigue=False):
+    """Se acabó el cupo de su plan: no es un error, es un descanso. Lo que pidió (y lo que siga pidiendo mientras tanto)
+    se anota, y cuando vuelve el cupo entra solo a la cola (despertar()). Devuelve qué decirle."""
+    texto = "\n\n".join(x["texto"] for x in m["partes"]) if not m.get("sistema") else ""
+    c0 = cargar()
+    ia = next((x["nombre"] for x in IAS if x["id"] == (agente_de(c0) or "claude")), "tu IA")
+
+    def f(c2):
+        d = c2.get("descanso") or {}
+        if not sigue or not d:
+            d = {"hasta": fin_del_cupo(error) if error else time.time() + 3600, "canal": m["canal"], "a": m["a"], "texto": ""}
+        if texto:
+            d["texto"] = (d.get("texto", "") + "\n\n" + texto).strip()[-4000:]
+        c2["descanso"] = d
+    cambiar(f)
+    d = cargar()["descanso"]
+    evento("Se acabó el cupo de %s: Rubén descansa hasta las %s" % (ia, time.strftime("%H:%M", time.localtime(d["hasta"]))), "aviso")
+    if sigue:
+        return "Lo anoté. Sigo descansando hasta que vuelva el cupo de %s (%s) y ahí lo veo, junto con lo otro." % (ia, cuando_vuelve(d["hasta"]))
+    return ("Se me acabó el cupo de %s por ahora: es el límite de tu plan, no un error. Vuelve %s y ahí sigo con esto solo, "
+            "no tienes que repetírmelo." % (ia, cuando_vuelve(d["hasta"])))
+
+
+def despertar():
+    """Volvió el cupo: lo que quedó pendiente entra a la cola como un turno de El Taller."""
+    c = cargar()
+    d = c.get("descanso") or {}
+    if not d or float(d.get("hasta") or 0) > time.time():
+        return
+    cambiar(lambda c2: c2.update(descanso={}))
+    if d.get("texto"):
+        evento("Volvió el cupo: Rubén retoma lo pendiente")
+        encolar(d["canal"], d["a"], "dueno", "", "[El Taller] Volvió el cupo de tu IA (se había acabado y le dijiste a %s que lo "
+                "retomabas solo). Retoma lo que te pidió y quedó a medias; empieza diciéndole en una línea que volviste:\n\n%s"
+                % (c["negocio"].get("dueno", "El dueño"), d["texto"]), sistema=True)
 
 
 def pedir_pin(c, m, resumen, original):
@@ -1838,6 +2056,7 @@ def vigilar_pin():
     while True:
         time.sleep(4)
         try:
+            despertar()
             c = cargar()
             p = (c.get("sistema") or {}).get("pendiente") or {}
             if not p.get("q"):
@@ -1865,7 +2084,7 @@ def vigilar_pin():
 def avisar_dueno(c, texto):
     """Le pasa al dueño lo que un cliente necesita. WhatsApp solo deja escribirle si él habló en las últimas 24 h."""
     anotar("conversacion.jsonl", de="amigo", canal="aviso", texto=texto)
-    for canal in ("whatsapp", "instagram"):
+    for canal in ("telegram", "whatsapp", "instagram"):
         for a in c["dueno"].get(canal, []):
             try:
                 enviar(c, canal, a, texto)
@@ -2163,6 +2382,62 @@ def escuchar_taller():
         cambiar(lambda c2: c2["taller_meta"].update(cursor=cursor, escuchando_en=time.time(), error=""))
 
 
+SIN_DUENO = ("¡Hola! Acabo de nacer y todavía no sé quién es mi dueño. Si eres tú, escríbeme el código que aparece en "
+             "tu computador, en El Taller (es algo como K7P2-QX9M).")
+
+
+def escuchar_telegram():
+    """El bot del dueño: este computador le pregunta a Telegram (sin webhook ni nada público). Lo que llega pasa por
+    llego() como cualquier mensaje; el offset avanza después, así que un mensaje no se pierde si se corta la luz."""
+    espera, token_ = 2, ""
+    while True:
+        c = cargar()
+        tg = c["telegram"]
+        if not telegram or not tg.get("token"):
+            time.sleep(3)
+            continue
+        if tg["token"] != token_:
+            token_, espera = tg["token"], 2
+        try:
+            updates = telegram.novedades(tg["token"], int(tg.get("offset") or 0))
+        except telegram.Error as e:
+            cambiar(lambda c2, e=e: c2["telegram"].update(error=str(e)[:200]))
+            time.sleep(espera)
+            espera = min(60, espera * 2)
+            continue
+        espera, offset = 2, int(tg.get("offset") or 0)
+        for u in updates:
+            try:
+                tg_llego(telegram.mensaje(u))
+            except Exception as e:  # noqa: BLE001
+                evento("Un mensaje de Telegram que no entendí: %s" % e, "error")
+            offset = max(offset, int(u.get("update_id") or 0) + 1)
+        cambiar(lambda c2, o=offset: c2["telegram"].update(offset=o, escuchando_en=time.time(), error=""))
+
+
+def tg_llego(x):
+    """Un mensaje al bot del dueño. «/start <código>» (el enlace del panel) lo asocia; sin dueño todavía, se le dice cómo."""
+    if not x or not x["privado"] or not x["de"]:
+        return
+    c = cargar()
+    es_dueno, texto = x["de"] in c["dueno"].get("telegram", []), x["texto"]
+    if not es_dueno:  # el código llega por el enlace (/start <código>) o escrito a mano
+        codigo = x["start"] if x["start"] is not None else texto
+        if not mismo_codigo(c, codigo):
+            if not c["dueno"].get("telegram"):
+                telegram.enviar(c["telegram"]["token"], x["chat"], SIN_DUENO)
+            return  # su Rubén no le hace caso a nadie más
+        nombre = x["nombre"] or "Dueño"
+        if not c["negocio"].get("slug"):  # nace con un nombre provisorio: el de verdad lo aprende Rubén en «Tu marca»
+            crear_negocio("El negocio de %s" % nombre, nombre, "", "")
+        elif c["negocio"].get("dueno") in ("", "Dueño"):
+            cambiar(lambda c2: c2["negocio"].update(dueno=nombre))
+        texto = codigo  # llego() lo reconoce como el código y lo asocia
+    elif x["start"] is not None:
+        texto = "Hola"
+    llego("telegram", x["de"], x["mid"], texto, dict(x["media"], canal="telegram") if x["media"] else None, x["ts"])
+
+
 def cuidar_hijos():
     """Mantiene vivos el túnel y el 'no te duermas' mientras corre el servidor."""
     while True:
@@ -2216,15 +2491,18 @@ def trabajo(nombre, fn):
     t = _trabajos.get(nombre)
     if t and t.get("estado") == "corriendo":
         return
-    _trabajos[nombre] = {"estado": "corriendo", "texto": "", "desde": time.time()}
+    t = _trabajos[nombre] = {"estado": "corriendo", "texto": "", "desde": time.time()}
 
     def correr():
         try:
-            _trabajos[nombre].update(estado="listo", texto=fn() or "")
+            r = fn() or ""
+            if t.get("estado") != "cortado":  # si la cortaron (eligió otra IA), su final no pisa a la nueva
+                t.update(estado="listo", texto=r)
         except Exception as e:  # noqa: BLE001
-            _trabajos[nombre].update(estado="error", texto=str(e)[-300:])
+            if t.get("estado") != "cortado":
+                t.update(estado="error", texto=str(e)[-300:])
             evento("No resultó (%s): %s" % (nombre, e), "aviso")
-        for k in ("claude", "git", "claude_info", "ia_claude", "ia_codex"):
+        for k in ("claude", "git", "claude_info", "ia_claude", "ia_codex", "ia_grok"):
             _cache.pop(k, None)
     threading.Thread(target=correr, daemon=True).start()
 
@@ -2242,20 +2520,7 @@ def entrar_claude():
     b = claude_bin()
     if not b:
         raise RuntimeError("Primero instala Claude")
-    p = subprocess.Popen([b, "auth", "login"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    _trabajos["entrar"]["proc"] = p
-    salida = []
-    for linea in p.stdout:
-        salida.append(linea)
-        m = re.search(r"https://\S+", linea)
-        if m:
-            _trabajos["entrar"]["url"] = m.group(0)
-        if "code" in linea.lower() and "paste" in linea.lower():
-            _trabajos["entrar"]["pide_codigo"] = True
-    p.wait()
-    _cache.pop("claude_info", None)
-    if not claude_info().get("sesion"):
-        raise RuntimeError("No quedó la sesión. Inténtalo de nuevo.")
+    _entrar([b, "auth", "login"], "claude", claude_info)
     evento("Claude: sesión iniciada")
     return "Listo"
 
@@ -2303,38 +2568,116 @@ def instalar_codex():
     return "Codex instalado"
 
 
-def entrar_codex():
-    """codex login --device-auth: un link y un código. El dueño abre el link, entra con su ChatGPT y escribe el código ahí;
-    no se pega nada de vuelta. El panel muestra los dos."""
-    b = codex_bin()
-    if not b:
-        raise RuntimeError("Primero instala Codex")
-    p = subprocess.Popen([b, "login", "--device-auth"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+def _entrar(cmd, nombre, info):
+    """El login de una IA desde el panel: su programa abre el navegador en la página de la IA (o deja un link y, si es
+    por código, el código) y espera a que el dueño entre. Si después hay sesión, Rubén queda trabajando con esa IA."""
     t = _trabajos["entrar"]
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
     t["proc"] = p
     for linea in p.stdout:
-        linea = re.sub(r"\x1b\[[0-9;]*m", "", linea)
+        linea = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", linea)
         m = re.search(r"https://\S+", linea)
-        if m:
-            t["url"] = m.group(0)
+        if m and not t.get("url"):
+            t["url"] = m.group(0).rstrip(".,)")
         m = re.search(r"\b([A-Z0-9]{4}-[A-Z0-9]{4,6})\b", linea)
         if m:
             t["codigo_ver"] = m.group(1)
+        if "code" in linea.lower() and "paste" in linea.lower():
+            t["pide_codigo"] = True
     p.wait()
-    if not codex_info().get("sesion"):
+    for k in ("ia_" + nombre.lower(), "claude_info", "claude"):
+        _cache.pop(k, None)
+    if not info().get("sesion"):
         raise RuntimeError("No quedó la sesión. Inténtalo de nuevo.")
-    evento("Codex: sesión iniciada")
     return "Listo"
 
 
-IA_INFO = {"claude": claude_info, "codex": codex_info}
-IA_INSTALAR = {"claude": instalar_claude, "codex": instalar_codex}
-IA_ENTRAR = {"claude": entrar_claude, "codex": entrar_codex}
+def entrar_codex():
+    """codex login: abre el navegador en la página de OpenAI y espera la vuelta en localhost:1455. (Con --device-auth
+    había que activar el código en la seguridad de ChatGPT primero: un paso de más para un normie.)"""
+    b = codex_bin()
+    if not b:
+        raise RuntimeError("Primero instala Codex")
+    _entrar([b, "login"], "codex", codex_info)
+    evento("ChatGPT: sesión iniciada")
+    return "Listo"
+
+
+def grok_info():
+    """Grok Build no tiene un "status": `grok models` dice si hay sesión sin gastar nada."""
+    b = grok_bin()
+    if not b:
+        return {"instalado": False, "sesion": False}
+    out = {"instalado": True, "sesion": False}
+    try:
+        r = subprocess.run([b, "models"], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+        out["sesion"] = r.returncode == 0 and "not authenticated" not in (r.stdout + r.stderr).lower()
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def instalar_grok():
+    r = subprocess.run(["/bin/bash", "-c", "curl -fsSL https://x.ai/cli/install.sh | bash"], capture_output=True, text=True,
+                       timeout=900, stdin=subprocess.DEVNULL)
+    if not grok_bin():
+        raise RuntimeError((r.stderr or r.stdout or "el instalador de Grok no terminó")[-300:])
+    evento("Grok instalado")
+    return "Grok instalado"
+
+
+def entrar_grok():
+    b = grok_bin()
+    if not b:
+        raise RuntimeError("Primero instala Grok")
+    _entrar([b, "login"], "grok", grok_info)
+    evento("Grok: sesión iniciada")
+    return "Listo"
+
+
+def conectar_ia(id_):
+    """Un clic en el logo: instala si falta, abre la página de la IA para entrar y, con la sesión, Rubén piensa con ella.
+    El panel sigue el avance en _trabajos["entrar"] (fase, url, código)."""
+    def fn():
+        t = _trabajos["entrar"]
+        t.update(ia=id_)
+        info = IA_INFO[id_]
+        _cache.pop("ia_" + id_, None)
+        if not info().get("instalado"):
+            t["fase"] = "instalando"
+            IA_INSTALAR[id_]()
+            _cache.pop("ia_" + id_, None)
+        if not info().get("sesion"):
+            t["fase"] = "entrando"
+            IA_ENTRAR[id_]()
+        _cache.pop("ia_" + id_, None)
+        cambiar(lambda c2: c2.update(agente=id_))
+        evento("Rubén piensa con %s" % next(x["nombre"] for x in IAS if x["id"] == id_))
+        return "Listo"
+    viejo = (_trabajos.get("entrar") or {})
+    if viejo.get("estado") == "corriendo":  # eligió otra a medio camino: se corta la que estaba
+        if viejo.get("ia") == id_:
+            return
+        pr = viejo.get("proc")
+        if pr and pr.poll() is None:
+            try:
+                os.killpg(pr.pid, signal.SIGTERM)
+            except OSError:
+                pass
+        viejo["estado"] = "cortado"
+    _trabajos.pop("entrar", None)
+    trabajo("entrar", fn)
+    _trabajos["entrar"].setdefault("ia", id_)
+
+
+IA_INFO = {"claude": claude_info, "codex": codex_info, "grok": grok_info}
+IA_INSTALAR = {"claude": instalar_claude, "codex": instalar_codex, "grok": instalar_grok}
+IA_ENTRAR = {"claude": entrar_claude, "codex": entrar_codex, "grok": entrar_grok}
 
 
 def ias(c):
     """La puerta: cada IA con su estado, cuál eligió el dueño, y si ya se puede trabajar (la elegida tiene sesión)."""
-    lista = [dict(x, **(lento("ia_" + x["id"], IA_INFO[x["id"]], 30) or {})) for x in IAS]
+    lista = [dict(x, **((lento("ia_" + x["id"], IA_INFO[x["id"]], 30) or {}) if x["id"] in IA_INFO else {})) for x in IAS]
     ag = agente_de(c)
     return {"elegida": ag, "lista": lista, "lista_ok": any(x["id"] == ag and x.get("sesion") for x in lista)}
 
@@ -2510,6 +2853,7 @@ def hilo_espacio():
             c = cargar()
             # sin código (la línea sola): este computador se suma a Rubén igual, para que el dueño le hable por Telegram
             if (not c["espacio"].get("llave") and not c["whatsapp"].get("phone_number_id") and c["whatsapp"].get("via") != "propia"
+                    and not c["telegram"].get("token")  # con su bot propio (0.15) no se suma al bot compartido
                     and not os.path.exists(PENDIENTE) and (_trabajos.get("codigo") or {}).get("estado") != "corriendo"
                     and time.time() - alta_intento > 300):
                 alta_intento = time.time()
@@ -2729,10 +3073,10 @@ def actualizar():
                 raise RuntimeError("paquete inválido")
         t.extractall(tmp, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
     src = os.path.join(tmp, "servidor")
-    for f in ("taller.py", "hilo.py", "guardia.py", "correo.py", "navegador.py", "panel.html", "panel-avanzado.html", "maestro.md", "atencion.md", "instalar.sh"):
+    for f in ("taller.py", "hilo.py", "guardia.py", "correo.py", "navegador.py", "telegram.py", "panel.html", "panel-avanzado.html", "maestro.md", "atencion.md", "instalar.sh"):
         if os.path.exists(os.path.join(src, f)):
             shutil.copy2(os.path.join(src, f), os.path.join(AQUI, f))
-    for d_ in ("plantilla", "pasarela"):
+    for d_ in ("plantilla", "pasarela", "img"):
         if os.path.isdir(os.path.join(src, d_)):
             shutil.rmtree(os.path.join(AQUI, d_), ignore_errors=True)
             shutil.copytree(os.path.join(src, d_), os.path.join(AQUI, d_))
@@ -2840,6 +3184,40 @@ def paso(id_, titulo, ok, detalle, ayuda="", opcional=False):
             "detalle": detalle, "ayuda": ayuda}
 
 
+def marca_lista(c):
+    d = carpeta(c)
+    return bool(d) and os.path.exists(os.path.join(d, "negocio", "marca.md"))
+
+
+PROXIMAS = [("dia-cero", "El día cero", "Rubén te entrevista y escribe contigo el corazón de tu negocio."),
+            ("pagina", "Tu página", "Rubén arma la página de tu negocio desde lo que sabe y te manda el borrador."),
+            ("reel", "Tu primer reel", "Le mandas un video y te lo devuelve como reel, en tu estilo."),
+            ("dominio", "Tu dominio", "Tu dirección en internet, a tu nombre.")]
+
+
+def misiones(c, ia):
+    """El recorrido de alguien que no sabe qué es Rubén (0.15): una misión a la vez, cada una con su revisión de verdad
+    (una pieza está lista cuando su revisión pasa, no cuando "se instaló": PLANO.md). Las que vienen se ven, cerradas."""
+    tg = c["telegram"]
+    hechas = {"telegram": bool(tg.get("verificado_en")), "ia": bool(ia.get("lista_ok")),
+              "saludo": bool(c["dueno"].get("telegram")) and bool(tg.get("respondio_en")), "marca": marca_lista(c)}
+    if hechas["marca"] and c["negocio"].get("nombre", "").startswith("El negocio de "):  # Rubén ya sabe cómo se llama
+        try:
+            with open(os.path.join(carpeta(c), "negocio", "marca.md"), encoding="utf-8") as f:
+                t = re.sub(r"^#\s*", "", f.readline()).strip()
+            if 0 < len(t) <= 60:
+                cambiar(lambda c2: c2["negocio"].update(nombre=t))
+        except OSError:
+            pass
+    lista = [{"id": k, "hecha": hechas[k]} for k in ("telegram", "ia", "saludo", "marca")]
+    actual = next((x["id"] for x in lista if not x["hecha"]), "")
+    return {"lista": lista, "actual": actual, "listas": sum(x["hecha"] for x in lista),
+            "proximas": [{"id": i, "t": t, "d": d_} for i, t, d_ in PROXIMAS],
+            "trabajando": bool(_proceso.get("p")),
+            # el recorrido es para quien llega nuevo: un Rubén que ya tenía dueño por WhatsApp sigue con su panel de siempre
+            "mostrar": bool(actual) and not (c["dueno"].get("whatsapp") or c["dueno"].get("instagram"))}
+
+
 def estado():
     c = cargar()
     m, w, ig, n = c["meta"], c["whatsapp"], c["instagram"], c["negocio"]
@@ -2915,6 +3293,71 @@ def estado():
     }
 
 
+PENDIENTES = "negocio/pendientes.md"  # lo que Rubén necesita del dueño y lo que espera su sí: él lo lleva, la hoja lo muestra
+TIPO_ENTREGA = {".jpg": "foto", ".jpeg": "foto", ".png": "foto", ".webp": "foto", ".gif": "foto", ".mp4": "video", ".mov": "video",
+                ".ogg": "audio", ".mp3": "audio", ".m4a": "audio", ".pdf": "pdf"}
+
+
+def pendientes_del_dueno(c):
+    """negocio/pendientes.md → {"necesito": [...], "si": [...]}: las líneas «- [ ] …» de cada sección (las marcadas [x] ya
+    están). Lo escribe Rubén (maestro.md, «Lo que te falta y lo que espera su sí»)."""
+    out, sec = {"necesito": [], "si": []}, ""
+    try:
+        with open(os.path.join(carpeta(c), PENDIENTES), encoding="utf-8") as f:
+            for linea in f:
+                if linea.startswith("#"):
+                    t = linea.lower()
+                    sec = "si" if ("sí" in t or " si" in t) else "necesito" if ("necesito" in t or "de ti" in t) else ""
+                    continue
+                m = re.match(r"\s*[-*]\s*\[ \]\s*(.+)", linea)
+                if m and sec:
+                    out[sec].append(re.sub(r"\*\*?([^*]+)\*\*?", r"\1", m.group(1)).strip()[:200])
+    except OSError:
+        pass
+    return {k: v[:8] for k, v in out.items()}
+
+
+def entregas(c):
+    """Lo último que Rubén le mandó al dueño (fotos, videos, documentos), que todavía existe: la galería de la hoja."""
+    vistas, out = set(), []
+    for x in reversed(leer("entregas.jsonl", 300)):
+        r = x.get("ruta", "")
+        if not x.get("id") or r in vistas or not os.path.isfile(r):
+            continue
+        vistas.add(r)
+        out.append({"id": x["id"], "nombre": x.get("nombre") or os.path.basename(r), "fecha": x.get("fecha", ""),
+                    "tipo": TIPO_ENTREGA.get(os.path.splitext(r)[1].lower(), "doc")})
+        if len(out) >= 12:
+            break
+    return out
+
+
+def hoja(c):
+    """La hoja del dueño (lo que ve después de las misiones): Rubén y su estado en una línea, lo que lo espera, lo que hizo
+    y lo que viene. Lo técnico vive en «Avanzado»."""
+    nombre = c["telegram"].get("nombre") or "Rubén"
+    d = c.get("descanso") or {}
+    if en_descanso(c):
+        linea, tono = "%s descansa: se acabó el cupo de tu IA. Vuelve %s y sigue solo." % (nombre, cuando_vuelve(float(d["hasta"]))), "descansa"
+    elif not c.get("encendido"):
+        linea, tono = "%s está apagado: no responde." % nombre, "apagado"
+    elif _proceso.get("p"):
+        linea, tono = "%s está trabajando en lo que le pediste." % nombre, "trabaja"
+    else:
+        linea, tono = "%s está libre. Escríbele cuando quieras." % nombre, "libre"
+    pc = c.get("por_confirmar") or {}
+    s_ = sitio(c)
+    d_ = carpeta(c)
+    hizo = []
+    if d_ and os.path.exists(os.path.join(d_, "negocio", "marca.md")):
+        hizo.append({"tipo": "marca", "nombre": "El análisis de tu marca", "ruta": "negocio/marca.md"})
+    if s_.get("url_borrador") and s_.get("borrador") and os.path.exists(os.path.join(s_["borrador"], "index.html")):
+        hizo.append({"tipo": "pagina", "nombre": "Tu página (borrador)", "url": s_["url_borrador"]})
+    return {"linea": linea, "tono": tono, "pendientes": pendientes_del_dueno(c),
+            "confirmar": pc.get("accion", "") if time.time() - float(pc.get("creada") or 0) < CONFIRMAR_VIGENCIA else "",
+            "entregas": entregas(c), "hizo": hizo}
+
+
 def panel_datos(c, cl, solo, escuchando):
     """Lo que dibuja el panel nuevo: el negocio, sus conexiones, lo que falta, ventas, contexto y el computador."""
     n, w, ig, tm = c["negocio"], c["whatsapp"], c["instagram"], c["taller_meta"]
@@ -2939,7 +3382,9 @@ def panel_datos(c, cl, solo, escuchando):
         falta.append({"id": "codigo", "t": "¿Tienes un código de El Taller?", "d": "Si hiciste tus 30 días conmigo, tu espacio te da uno: con él tu negocio empieza con todo lo que dejaste ahí.", "b": "Usar código"})
     if not n.get("slug"):
         falta.append({"id": "negocio", "t": "O empieza de cero: ponle nombre a tu negocio", "d": "Con eso nace la carpeta donde Rubén guarda todo lo que sabe de él.", "b": "Empezar"})
-    if not w.get("verificado_en"):  # se suma solo (hilo_espacio): aquí solo se espera, o se ve por qué no
+    if c["telegram"].get("token"):  # su bot propio (0.15): lo de Telegram lo llevan las misiones
+        pass
+    elif not w.get("verificado_en"):  # se suma solo (hilo_espacio): aquí solo se espera, o se ve por qué no
         falta.append({"id": "ruben", "t": "Conectando con Rubén…", "d": tm.get("error") or "Unos segundos: este computador se suma a Rubén para que le hables por Telegram.", "b": ""})
     elif not (c["dueno"]["whatsapp"] or c["dueno"]["instagram"]):
         falta.append({"id": "dueno", "t": "Háblale a Rubén por Telegram", "d": "Abre @elgalponderubenbot, toca «Compartir mi número» y mándale el código. Así sabe que eres tú." if es_ruben(c)
@@ -2962,12 +3407,17 @@ def panel_datos(c, cl, solo, escuchando):
                      "escuchando": escuchando or not tm.get("cliente")},
         "instagram": {"usuario": ig.get("usuario", ""), "conectado": bool(ig.get("verificado_en"))},
         "ia": ia,
+        "misiones": misiones(c, ia),
+        "hoja": hoja(c),
+        "telegram": {"bot": c["telegram"].get("bot", ""), "nombre": c["telegram"].get("nombre", ""),
+                     "conectado": bool(c["telegram"].get("verificado_en")), "dueno": bool(c["dueno"].get("telegram")),
+                     "error": c["telegram"].get("error", "")},
         "claude": dict(info, uso={"tareas": len(uso), "costo": round(sum(float(x.get("costo") or 0) for x in uso), 2),
                                   "tokens": sum(int(x.get("tokens") or 0) for x in uso)}),
         "hoy": {"mensajes": len(conv) + len(cli), "personas": len({x.get("de") for x in cli if x.get("quien") == "cliente"}),
                 "pasados": len([x for x in conv if x.get("canal") == "aviso"])},
         "encendido": bool(c.get("encendido")), "atiende_clientes": bool(c.get("atiende_clientes")), "modelo": c.get("modelo", ""),
-        "puede_solo": solo, "historial": git, "dueno_asociado": bool(c["dueno"]["whatsapp"] or c["dueno"]["instagram"]),
+        "puede_solo": solo, "historial": git, "dueno_asociado": bool(c["dueno"]["whatsapp"] or c["dueno"]["instagram"] or c["dueno"].get("telegram")),
         "codigo_pareo": c["codigo_pareo"] if codigo_vigente(c) else "",
         "conectar_link": enlace_conexion(c) if conexion_viva(c) else "",
         "falta": falta,
@@ -2977,7 +3427,8 @@ def panel_datos(c, cl, solo, escuchando):
         "conversacion": leer("conversacion.jsonl", 12)[::-1],
         "computador": pc,
         "trabajos": {k: {"estado": v.get("estado"), "texto": v.get("texto", ""), "pide_codigo": v.get("pide_codigo", False),
-                         "url": v.get("url", ""), "codigo": v.get("codigo_ver", "")} for k, v in _trabajos.items()},
+                         "url": v.get("url", ""), "codigo": v.get("codigo_ver", ""), "ia": v.get("ia", ""), "fase": v.get("fase", "")}
+                     for k, v in _trabajos.items()},
         "nueva": _cache.get("nueva"),
         "admin": bool(esp.get("llave")) and bool(lento("es_admin", es_admin, 300)),
         "espacio": {"conectado": bool(esp.get("llave")), "desde": esp.get("desde", ""), "archivos": len(esp.get("bajados") or []),
@@ -3106,6 +3557,21 @@ def accion(ruta, d):
         return {"comando": "%s %s --arranque" % (sys.executable, os.path.abspath(__file__))}
     elif ruta == "/api/cloudflared":
         descargar_cloudflared()
+    elif ruta == "/api/telegram":
+        if not telegram:
+            raise ValueError("Esta versión de El Taller todavía no trae Telegram: actualízala")
+        tok = d.get("token", "").strip()
+        try:
+            b = telegram.yo(tok)
+        except telegram.Error as e:
+            raise ValueError(str(e)) from None
+        cambiar(lambda c2: c2["telegram"].update(token=tok, bot=b.get("username", ""), nombre=b.get("first_name", ""),
+                                                  id=str(b.get("id", "")), offset=0, verificado_en=ahora(), error=""))
+        evento("Tu Rubén en Telegram: @%s" % b.get("username", ""))
+        return {"bot": b.get("username", ""), "nombre": b.get("first_name", "")}
+    elif ruta == "/api/telegram/enlace":
+        c = cambiar(lambda c2: c2.update(codigo_pareo=nuevo_codigo(), codigo_creado=time.time()))
+        return {"link": "https://t.me/%s?start=%s" % (c["telegram"]["bot"], c["codigo_pareo"]), "codigo": c["codigo_pareo"][len("TALLER-"):]}
     elif ruta == "/api/codigo":
         codigo = re.sub(r"[^A-Za-z0-9]", "", d.get("codigo", "")).upper()
         if len(codigo) != 8:
@@ -3123,6 +3589,10 @@ def accion(ruta, d):
             raise ValueError("No conozco esa IA")
         cambiar(lambda c2: c2.update(agente=d["id"]))
         evento("Rubén trabaja con %s" % next(x["nombre"] for x in IAS if x["id"] == d["id"]))
+    elif ruta == "/api/ia/conectar":  # el logo: instalar + entrar + elegir, de un clic
+        if d.get("id") not in IA_ENTRAR:
+            raise ValueError("Esa IA todavía no se puede conectar")
+        conectar_ia(d["id"])
     elif ruta in ("/api/ia/instalar", "/api/ia/entrar"):
         if d.get("id") not in IA_INSTALAR:
             raise ValueError("No conozco esa IA")
@@ -3236,6 +3706,12 @@ class Panel(Base):
         if self.path == "/api/estado" and self.clave_ok():
             return self.responder(200, estado())
         u = urllib.parse.urlparse(self.path)
+        if re.match(r"^/img/[a-z0-9-]+\.webp$", u.path):  # las ilustraciones de Rubén (las misiones)
+            p = os.path.join(AQUI, u.path.lstrip("/"))
+            if os.path.exists(p):
+                with open(p, "rb") as f:
+                    return self.responder(200, f.read(), "image/webp")
+            return self.responder(404, {"error": "sin imagen"})
         if u.path == "/foto":
             p = os.path.join(PRIV, "foto.jpg")
             if os.path.exists(p):
@@ -3257,6 +3733,15 @@ class Panel(Base):
             except Exception as e:  # noqa: BLE001
                 self.responder(404, {"error": str(e)})
             return
+        if u.path.startswith("/api/entrega/") and (self.clave_ok() or hmac.compare_digest(
+                dict(urllib.parse.parse_qsl(u.query)).get("k", ""), cargar()["panel_clave"])):  # la galería: <img>/<video> no mandan cabeceras
+            try:
+                x = next(y for y in leer("entregas.jsonl", 300) if y.get("id") == u.path.rsplit("/", 1)[1])
+                p, mime = archivo_para_dueno(cargar(), x["ruta"])
+                with open(p, "rb") as f:
+                    return self.responder(200, f.read(), mime)
+            except (ValueError, StopIteration, KeyError, OSError):
+                return self.responder(404, {"error": "no existe"})
         if u.path == "/api/archivo" and self.clave_ok():  # leer un archivo de la memoria (solo dentro de negocio/)
             try:
                 p = ruta_segura(cargar(), dict(urllib.parse.parse_qsl(u.query)).get("ruta", ""))
@@ -3723,7 +4208,8 @@ def main():
     os.makedirs(BASE, exist_ok=True)
     cargar()
     atajo()
-    hilos = [trabajador, cuidar_hijos, recoger_conexion, escuchar_taller, buscar_version, hilo_espacio, vigilar_pin]
+    hilos = [trabajador, cuidar_hijos, recoger_conexion, escuchar_taller, escuchar_telegram, buscar_version, hilo_espacio,
+             vigilar_pin]
     if CON_PANEL:
         hilos += [ThreadingHTTPServer(("127.0.0.1", PANEL_PORT), Panel).serve_forever,
                   ThreadingHTTPServer(("127.0.0.1", WEBHOOK_PORT), Webhook).serve_forever]

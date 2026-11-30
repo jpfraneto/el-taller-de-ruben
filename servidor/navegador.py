@@ -1,22 +1,26 @@
 #!/usr/bin/env python3
-"""El Taller · el navegador de Ruben: Brave con un perfil propio (sus cookies, su Instagram), nunca el del dueño.
+"""El Taller · el navegador de Ruben: uno con un perfil propio (sus cookies, su Instagram), nunca el del dueño.
 
-El perfil vive en ~/ElTaller/.navegador/brave: fuera de la carpeta del negocio (sus cookies nunca llegan a git) y dentro
-de lo que la caja deja leer y escribir. Brave corre dentro de la caja de Ruben (la de taller.py), así que una página no
+El dueño no tiene que saber que existe (0.15: la mayoría no usa Brave). Ruben usa el que haya en el computador (Chrome,
+Brave, Edge o Chromium), sin ventana y con su propio perfil; si no hay ninguno, baja una vez el navegador sin ventana de
+Google (Chrome for Testing, ~90 MB) a ~/ElTaller/.navegador/descargado. Nunca se le pide al dueño que abra o instale nada.
+
+El perfil vive en ~/ElTaller/.navegador/<navegador>: fuera de la carpeta del negocio (sus cookies nunca llegan a git) y
+dentro de lo que la caja deja leer y escribir. Corre dentro de la caja de Ruben (la de taller.py), así que una página no
 llega más lejos que Ruben. Las cookies van con un llavero de mentira (--use-mock-keychain): el perfil nunca toca el
-llavero del Mac, donde está la llave del Brave del dueño. Sin --no-sandbox no arranca: la caja de Brave no se puede
-abrir dentro de la nuestra (2026-11-28).
+llavero del Mac, donde está la llave del navegador del dueño. Sin --no-sandbox no arranca: la caja del navegador no se
+puede abrir dentro de la nuestra (2026-11-28).
 
-Se maneja por su puerto de control (CDP), sin nada que instalar. `--dump-dom` de Brave no devuelve nada (ni fuera de la
-caja): por eso este programa.
+Se maneja por su puerto de control (CDP), sin nada que instalar. `--dump-dom` no devuelve nada (ni fuera de la caja):
+por eso este programa.
 
 Uso (python3 navegador.py …):
-  ir <url>          abre la página (arranca Brave si no está) y dice su título
+  ir <url>          abre la página (arranca el navegador si no está) y dice su título
   texto             el texto de la página abierta
   foto <archivo>    una captura de la página (png)
   js <expresión>    corre JavaScript en la página y muestra el resultado
-  abrir [--ver]     solo arranca Brave (--ver: con ventana, para que el dueño entre a una cuenta con sus manos)
-  cerrar            cierra Brave
+  abrir [--ver]     solo arranca el navegador (--ver: con ventana; no con el de Google sin ventana)
+  cerrar            cierra el navegador
 """
 import base64
 import json
@@ -30,26 +34,71 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+import zipfile
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 BASE = os.environ.get("TALLER_HOME") or os.path.dirname(AQUI)
-PERFIL = os.path.join(BASE, ".navegador", "brave")
-BRAVE = ["/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-         os.path.expanduser("~/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"),
-         "/usr/bin/brave-browser", "/usr/bin/brave", "/snap/bin/brave"]
+CASA = os.path.join(BASE, ".navegador")
+PROPIO = os.path.join(CASA, "descargado")  # el que baja El Taller si el computador no tiene ninguno (su perfil: "propio")
+_app = lambda n, b: ["/Applications/%s.app/Contents/MacOS/%s" % (n, b), os.path.expanduser("~/Applications/%s.app/Contents/MacOS/%s" % (n, b))]  # noqa: E731
+NAVEGADORES = [("chrome", _app("Google Chrome", "Google Chrome") + ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"]),
+               ("brave", _app("Brave Browser", "Brave Browser") + ["/usr/bin/brave-browser", "/usr/bin/brave", "/snap/bin/brave"]),
+               ("edge", _app("Microsoft Edge", "Microsoft Edge") + ["/usr/bin/microsoft-edge"]),
+               ("chromium", _app("Chromium", "Chromium") + ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium"])]
+CFT = "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json"
 
 
-def brave():
-    for p in BRAVE:
-        if os.path.exists(p):
-            return p
-    return shutil.which("brave-browser") or shutil.which("brave") or ""
+def propio():
+    """El binario del navegador que bajó El Taller, o ''."""
+    for d, _, archivos in os.walk(PROPIO):
+        if "chrome-headless-shell" in archivos:
+            return os.path.join(d, "chrome-headless-shell")
+    return ""
 
 
-def puerto():
-    """El puerto de control del Brave de Ruben que ya está corriendo, o 0."""
+def navegador():
+    """(nombre del perfil, binario): el del computador con el que Ruben ya tiene perfil (ahí están sus sesiones), otro del
+    computador, el que bajó El Taller, o lo baja (una vez)."""
+    hay = [(n, next((p for p in rutas if os.path.exists(p)), "")) for n, rutas in NAVEGADORES]
+    hay = [(n, p) for n, p in hay if p]
+    for n, p in hay:
+        if os.path.isdir(os.path.join(CASA, n)):
+            return n, p
+    if hay:
+        return hay[0]
+    return "propio", propio() or bajar()
+
+
+def bajar():
+    """Chrome for Testing sin ventana (chrome-headless-shell), para este computador, en ~/ElTaller/.navegador/descargado."""
+    arq = os.uname().machine
+    plat = {"Darwin": "mac-arm64" if arq == "arm64" else "mac-x64", "Linux": "linux64"}.get(os.uname().sysname)
+    if not plat:
+        raise SystemExit("No tengo navegador para este computador.")
+    print("Bajando mi navegador (una sola vez, ~90 MB)…", file=sys.stderr, flush=True)
+    with urllib.request.urlopen(CFT, timeout=30) as r:
+        url = next(x["url"] for x in json.load(r)["channels"]["Stable"]["downloads"]["chrome-headless-shell"] if x["platform"] == plat)
+    os.makedirs(CASA, exist_ok=True)
+    zip_ = os.path.join(CASA, "chrome.zip")
+    with urllib.request.urlopen(url, timeout=600) as r, open(zip_, "wb") as f:
+        shutil.copyfileobj(r, f)
+    shutil.rmtree(PROPIO, ignore_errors=True)
+    with zipfile.ZipFile(zip_) as z:
+        for i in z.infolist():  # zipfile no guarda los permisos: sin esto el binario no se puede ejecutar
+            z.extract(i, PROPIO)
+            modo = i.external_attr >> 16
+            if modo:
+                os.chmod(os.path.join(PROPIO, i.filename), modo)
+    os.remove(zip_)
+    b = propio()
+    if not b:
+        raise SystemExit("Bajé el navegador pero no lo encuentro adentro.")
+    return b
+
+
+def _puerto(perfil):
     try:
-        with open(os.path.join(PERFIL, "DevToolsActivePort")) as f:
+        with open(os.path.join(perfil, "DevToolsActivePort")) as f:
             p = int(f.readline().strip())
         urllib.request.urlopen("http://127.0.0.1:%d/json/version" % p, timeout=2).read()
         return p
@@ -57,19 +106,29 @@ def puerto():
         return 0
 
 
+def puerto():
+    """El puerto de control del navegador de Ruben que ya está corriendo, o 0."""
+    for nombre in os.listdir(CASA) if os.path.isdir(CASA) else []:
+        p = _puerto(os.path.join(CASA, nombre))
+        if p:
+            return p
+    return 0
+
+
 def abrir(ver=False):
     p = puerto()
     if p:
         return p
-    b = brave()
-    if not b:
-        raise SystemExit("Brave no está instalado en este computador.")
-    os.makedirs(PERFIL, exist_ok=True)
+    nombre, b = navegador()
+    if ver and b.endswith("chrome-headless-shell"):
+        raise SystemExit("En este computador mi navegador no tiene ventana.")
+    perfil = os.path.join(CASA, nombre)
+    os.makedirs(perfil, exist_ok=True)
     try:
-        os.remove(os.path.join(PERFIL, "DevToolsActivePort"))
+        os.remove(os.path.join(perfil, "DevToolsActivePort"))
     except OSError:
         pass
-    cmd = [b, "--user-data-dir=" + PERFIL, "--remote-debugging-port=0", "--no-sandbox", "--use-mock-keychain",
+    cmd = [b, "--user-data-dir=" + perfil, "--remote-debugging-port=0", "--no-sandbox", "--use-mock-keychain",
            "--no-first-run", "--no-default-browser-check", "--disable-crash-reporter", "--window-size=1280,1600"]
     if not ver:
         cmd.append("--headless=new")
@@ -80,7 +139,7 @@ def abrir(ver=False):
         p = puerto()
         if p:
             return p
-    raise SystemExit("Brave no arrancó (¿lo tiene abierto el dueño con otra ventana? ciérralo con «cerrar»).")
+    raise SystemExit("Mi navegador no arrancó (¿quedó uno abierto a medias? ciérralo con «cerrar» y prueba de nuevo).")
 
 
 def pagina(p):
@@ -94,7 +153,7 @@ def pagina(p):
 
 
 class CDP:
-    """Un WebSocket mínimo (solo lo que habla Brave en localhost) para mandarle órdenes a una pestaña."""
+    """Un WebSocket mínimo (solo lo que habla el navegador en localhost) para mandarle órdenes a una pestaña."""
 
     def __init__(self, url):
         u = urllib.parse.urlparse(url)
@@ -106,10 +165,10 @@ class CDP:
         while b"\r\n\r\n" not in cab:
             trozo = self.s.recv(4096)
             if not trozo:
-                raise SystemExit("Brave cerró la conexión.")
+                raise SystemExit("El navegador cerró la conexión.")
             cab += trozo
         if b" 101 " not in cab.split(b"\r\n", 1)[0]:
-            raise SystemExit("Brave no aceptó la conexión: %s" % cab.split(b"\r\n", 1)[0].decode(errors="replace"))
+            raise SystemExit("El navegador no aceptó la conexión: %s" % cab.split(b"\r\n", 1)[0].decode(errors="replace"))
         self.resto = cab.split(b"\r\n\r\n", 1)[1]
         self.n = 0
         self.eventos = []
@@ -118,7 +177,7 @@ class CDP:
         while len(self.resto) < n:
             trozo = self.s.recv(1 << 16)
             if not trozo:
-                raise SystemExit("Brave cerró la conexión.")
+                raise SystemExit("El navegador cerró la conexión.")
             self.resto += trozo
         d, self.resto = self.resto[:n], self.resto[n:]
         return d
@@ -134,7 +193,7 @@ class CDP:
                 largo = struct.unpack(">Q", self._leer(8))[0]
             cuerpo = self._leer(largo)
             if a & 0x0F == 8:
-                raise SystemExit("Brave cerró la conexión.")
+                raise SystemExit("El navegador cerró la conexión.")
             if a & 0x0F in (0, 1, 2):
                 datos += cuerpo
                 if a & 0x80:
@@ -152,7 +211,7 @@ class CDP:
             m = self._mensaje()
             if m.get("id") == self.n:
                 if "error" in m:
-                    raise SystemExit("Brave: %s" % m["error"].get("message"))
+                    raise SystemExit("Navegador: %s" % m["error"].get("message"))
                 return m.get("result") or {}
             self.eventos.append(m)
 
@@ -189,10 +248,10 @@ def main(args):
                 CDP(json.load(urllib.request.urlopen("http://127.0.0.1:%d/json/version" % p, timeout=5))["webSocketDebuggerUrl"])("Browser.close")
             except SystemExit:
                 pass
-        print("Brave cerrado." if p else "Brave no estaba abierto.")
+        print("Navegador cerrado." if p else "El navegador no estaba abierto.")
         return 0
     if orden == "abrir":
-        print("Brave de Ruben abierto (puerto %d, perfil %s)." % (abrir("--ver" in args), PERFIL))
+        print("Navegador de Ruben abierto (puerto %d, en %s)." % (abrir("--ver" in args), CASA))
         return 0
     t = CDP(pagina(abrir()))
     if orden == "ir" and len(args) > 1:
