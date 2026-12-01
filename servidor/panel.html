@@ -23,6 +23,10 @@
   [hidden] { display: none !important; }
   html, body { height: 100%; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+  /* hasta que llega el primer estado no se sabe qué toca (las misiones, la hoja o Avanzado): solo el papel, sin asomar el
+     panel de antes */
+  body.cargando { background: #ece3cf; }
+  body.cargando > * { visibility: hidden; }
   button, input, textarea, select { font: inherit; color: inherit; }
   button { cursor: pointer; }
   button:disabled { cursor: default; opacity: .55; }
@@ -409,6 +413,39 @@
     .tel-m { justify-self: center; }
   }
 
+  /* los Rubén de este computador (arriba a la izquierda): cada uno con su bot, su negocio y su proceso; se cambia de uno a
+     otro (cada uno tiene su hoja) y se agrega otro, que nace con sus cuatro misiones */
+  .rubenes { --ink: #2c3592; --dim: rgba(44,53,146,.56); --line2: rgba(44,53,146,.32); position: fixed; top: max(12px, env(safe-area-inset-top)); left: 14px; z-index: 40; color: var(--ink); font-family: var(--sans); }
+  .rubenes[hidden] { display: none; }
+  .rub-b { all: unset; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 5px; border-radius: 99px; background: rgba(251,247,238,.92);
+    box-shadow: inset 0 0 0 1.5px var(--line2), 0 6px 16px rgba(70,45,10,.1); font: 600 13.5px var(--sans); max-width: 60vw; }
+  .rub-b:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .rub-b > span:not(.rub-av) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rub-b::after { content: ""; width: 7px; height: 7px; margin: -3px 2px 0 2px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); flex: none; }
+  .rub-av { width: 28px; height: 28px; border-radius: 50%; flex: none; display: grid; place-items: center; color: #fff; font: 700 13px var(--sans); background: linear-gradient(180deg, #ff8a7a, #e8544a); }
+  .rub-av.n1 { background: linear-gradient(180deg, #7ab8ff, #3d7be0); } .rub-av.n2 { background: linear-gradient(180deg, #8fdc8a, #3ea85a); }
+  .rub-av.n3 { background: linear-gradient(180deg, #ffc46b, #e8912a); } .rub-av.n4 { background: linear-gradient(180deg, #c39bff, #8a5be0); }
+  .rub-av.nuevo { background: none; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line2); }
+  .rub-m { position: absolute; top: calc(100% + 8px); left: 0; width: min(320px, calc(100vw - 28px)); padding: 8px; border-radius: 16px; background: #fbf7ee;
+    box-shadow: 0 18px 40px rgba(70,45,10,.22), inset 0 0 0 1.5px var(--line2); display: grid; gap: 2px; }
+  .rub-m[hidden] { display: none; }
+  .rub-m > small { padding: 6px 10px 4px; font: 700 10.5px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+  .rub-f { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; color: inherit; text-decoration: none; min-width: 0; }
+  a.rub-f:hover, a.rub-f:focus-visible { background: rgba(44,53,146,.07); outline: none; }
+  .rub-f.yo { background: rgba(44,53,146,.09); }
+  .rub-f .tx { flex: 1; min-width: 0; display: grid; }
+  .rub-f b, .rub-f .tx small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rub-f b { font-size: 14.5px; }
+  .rub-f .tx small { color: var(--dim); font-size: 12px; }
+  .rub-f i { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #2f7d4f; } .rub-f i.no { background: #c4583f; }
+  .rub-f .quitar { all: unset; cursor: pointer; color: var(--dim); font-size: 12px; text-decoration: underline; }
+  .rub-mas { all: unset; cursor: pointer; display: flex; align-items: center; gap: 10px; margin-top: 4px; padding: 10px; border-radius: 12px; border-top: 1.5px dashed var(--line2); font: 600 14px var(--sans); }
+  .rub-mas:hover, .rub-mas:focus-visible { background: rgba(44,53,146,.07); }
+  .rub-mas[disabled] { cursor: progress; opacity: .7; }
+  .rub-mas .rub-av { font-size: 18px; }
+  .rub-nota { margin: 2px 10px 6px; color: var(--dim); font-size: 12px; line-height: 1.45; }
+  body.con-rubenes .mis-c, body.con-rubenes .hoja-c { padding-top: 58px; }
+
   /* la hoja (0.15): lo que ve el dueño después de las misiones. No es un panel: Rubén, qué está haciendo, lo que lo
      espera, lo que hizo y lo que viene. Todo lo demás, en «Avanzado» (aprendido de Iván con Patricio: nunca abrió un
      panel; lo único que necesitó fuera del chat fue lo terminado y la lista de lo que debía mandar). */
@@ -498,7 +535,7 @@
   }
 </style>
 </head>
-<body>
+<body class="cargando">
 <div class="puerta" id="puerta" hidden>
   <div class="puerta-c">
     <p class="puerta-k">El Taller de Rubén · lo primero</p>
@@ -532,6 +569,7 @@
   <section class="h-sec"><h2>Lo que viene <small>pídeselo por Telegram, cuando quieras</small></h2><div class="vienen" id="h-viene"></div></section>
   <footer class="h-pie"><span id="h-ver">El Taller</span><span><button type="button" id="h-cerebro"></button> · <button type="button" id="h-avanzado">Avanzado</button></span></footer>
 </div></div>
+<div class="rubenes" id="rubenes" hidden></div>
 <div class="app">
   <aside class="side">
     <a class="marca" href="#hoy"><span>El Taller de</span><b>Rubén<i>.</i></b></a>
@@ -731,7 +769,7 @@
   function pintarLado() {
     var n = P.negocio, cara = $("cara");
     $("nom").textContent = n.nombre || "Tu negocio";
-    document.title = n.nombre ? "El Taller de Rubén · " + n.nombre : "El Taller de Rubén";
+    document.title = P.telegram.nombre ? P.telegram.nombre + " · tu Rubén" : n.nombre ? "El Taller de Rubén · " + n.nombre : "El Taller de Rubén";
     $("ig").textContent = P.instagram.usuario ? "@" + P.instagram.usuario : (n.dueno || "");
     if (P.foto) { if (!cara.querySelector("img")) { cara.textContent = ""; cara.append(el("img", { src: "/foto?v=" + Date.now(), alt: "" })); } }
     else cara.textContent = (n.nombre || "·").charAt(0).toUpperCase();
@@ -990,6 +1028,45 @@
   })();
 
   // ───────── actualización ─────────
+  // ───────── los Rubén de este computador: arriba a la izquierda ─────────
+  // Cada uno es su propio proceso, con su hoja en su propia dirección (localhost:<puerto>): cambiar de Rubén es ir a la suya.
+  var rubAbierto = false, rubNaciendo = false;
+  function nombreRub(r) { return r.nombre || "Rubén nuevo"; }
+  function avRub(r, i) { return el("span", { class: "rub-av " + (r.nombre ? "n" + (i % 5) : "nuevo"), text: r.nombre ? inicial(r.nombre) : "R" }); }
+  function pintarRubenes() {
+    var R = Array.isArray(P.rubenes) ? P.rubenes : [], caja = $("rubenes");
+    var enHoja = !$("hoja").hidden, enMis = !$("misiones").hidden;
+    var si = R.length > 0 && (enHoja || (enMis && R.length > 1));  // en las misiones del primero no: primero, el tuyo
+    caja.hidden = !si; document.body.classList.toggle("con-rubenes", si);
+    if (!si) return;
+    var f = JSON.stringify([R, rubAbierto, rubNaciendo]);
+    if (caja._f === f) return; caja._f = f;
+    var yo = R.filter(function (r) { return r.yo; })[0] || R[0], iy = R.indexOf(yo);
+    var b = el("button", { class: "rub-b", type: "button", "aria-expanded": String(rubAbierto), "aria-haspopup": "true",
+      onclick: function (e) { e.stopPropagation(); rubAbierto = !rubAbierto; pintarRubenes(); } }, [avRub(yo, iy), el("span", { text: nombreRub(yo) })]);
+    var m = el("div", { class: "rub-m", role: "menu" }); m.hidden = !rubAbierto;
+    m.addEventListener("click", function (e) { e.stopPropagation(); });
+    m.append(el("small", { text: R.length > 1 ? "Tus Rubén en este computador" : "Tu Rubén en este computador" }));
+    R.forEach(function (r, i) {
+      var sub = r.yo ? "Estás aquí" : !r.vivo ? "Apagado: ábrelo para despertarlo" : r.bot ? "@" + r.bot : "Le faltan sus misiones";
+      if (r.yo && r.negocio && r.bot) sub = "@" + r.bot;
+      var kids = [avRub(r, i), el("span", { class: "tx" }, [el("b", { text: nombreRub(r) }), el("small", { text: sub })]), el("i", { class: r.vivo ? "" : "no" })];
+      if (!r.yo && !r.bot && r.id) kids.push(el("button", { class: "quitar", type: "button", text: "quitar", onclick: function (e) {
+        e.preventDefault(); api("/api/rubenes/quitar", { id: r.id }).then(function () { toast("Listo: lo quité"); refrescar(); }).catch(function (e) { toast(e.message, true); }); } }));
+      m.append(r.yo ? el("div", { class: "rub-f yo", role: "menuitem", "aria-current": "true" }, kids)
+        : el("a", { class: "rub-f", role: "menuitem", href: r.hoja }, kids));
+    });
+    var mas = el("button", { class: "rub-mas", type: "button", role: "menuitem", disabled: rubNaciendo ? "" : null, onclick: function () {
+      rubNaciendo = true; pintarRubenes();
+      api("/api/rubenes/nuevo", {}).then(function (j) { location.href = j.hoja; })
+        .catch(function (e) { rubNaciendo = false; pintarRubenes(); toast(e.message, true); });
+    } }, [el("span", { class: "rub-av nuevo", text: "+" }), el("span", { text: rubNaciendo ? "Naciendo…" : "Agregar otro Rubén" })]);
+    m.append(mas, el("p", { class: "rub-nota", text: "Otro Rubén, con su propio bot, su negocio y su memoria. Vive en este mismo computador y usa tu misma cuenta de IA." }));
+    caja.textContent = ""; caja.append(b, m);
+  }
+  document.addEventListener("click", function () { if (rubAbierto) { rubAbierto = false; pintarRubenes(); } });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && rubAbierto) { rubAbierto = false; pintarRubenes(); } });
+
   // ───────── la hoja: después de las misiones, lo único que ve el dueño ─────────
   function avanzado() { try { return localStorage.getItem("taller-vista") === "avanzado"; } catch (e) { return false; } }
   function vista_(v) { try { localStorage.setItem("taller-vista", v); } catch (e) {} pintarMisiones(); pintarHoja(); }
@@ -1478,10 +1555,10 @@
   function refrescar() {
     return api("/api/estado").then(function (j) {
       E = j; P = j.panel; $("caido").hidden = true;
-      pintarLado(); pintarUpdate(); pintarPuerta(!tocando); pintarMisiones(); pintarHoja(); pintarCerebro();
+      pintarLado(); pintarUpdate(); pintarPuerta(!tocando); pintarMisiones(); pintarHoja(); pintarCerebro(); pintarRubenes();
       if (!tocando) { pintarHoy(); pintarTrabajar(); pintarVentas(); pintarContexto(); pintarAjustes(); }
       ver();
-    }).catch(function () { $("caido").hidden = false; });
+    }).catch(function () { $("caido").hidden = false; }).then(function () { document.body.classList.remove("cargando"); });
   }
   refrescar();
   setInterval(function () { if (!document.hidden) refrescar(); }, 4000);

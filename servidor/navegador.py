@@ -40,6 +40,10 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 BASE = os.environ.get("TALLER_HOME") or os.path.dirname(AQUI)
 CASA = os.path.join(BASE, ".navegador")
 PROPIO = os.path.join(CASA, "descargado")  # el que baja El Taller si el computador no tiene ninguno (su perfil: "propio")
+# Cada Rubén del computador navega con su propio perfil (sus sesiones), y dos pueden navegar a la vez: el primero en
+# .navegador/<navegador>, los que se agregan después en .navegador/rubenes/<id>/<navegador>
+RUBEN = "".join(ch for ch in os.environ.get("TALLER_RUBEN", "").lower() if ch.isalnum())[:12]
+PERFILES = os.path.join(CASA, "rubenes", RUBEN) if RUBEN else CASA
 _app = lambda n, b: ["/Applications/%s.app/Contents/MacOS/%s" % (n, b), os.path.expanduser("~/Applications/%s.app/Contents/MacOS/%s" % (n, b))]  # noqa: E731
 _win = lambda r: [os.path.join(os.environ[v], r) for v in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA") if os.environ.get(v)]  # noqa: E731
 NAVEGADORES = [("chrome", _app("Google Chrome", "Google Chrome") + ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"]
@@ -66,7 +70,7 @@ def navegador():
     hay = [(n, next((p for p in rutas if os.path.exists(p)), "")) for n, rutas in NAVEGADORES]
     hay = [(n, p) for n, p in hay if p]
     for n, p in hay:
-        if os.path.isdir(os.path.join(CASA, n)):
+        if os.path.isdir(os.path.join(PERFILES, n)):
             return n, p
     if hay:
         return hay[0]
@@ -113,8 +117,8 @@ def _puerto(perfil):
 
 def puerto():
     """El puerto de control del navegador de Ruben que ya está corriendo, o 0."""
-    for nombre in os.listdir(CASA) if os.path.isdir(CASA) else []:
-        p = _puerto(os.path.join(CASA, nombre))
+    for nombre in os.listdir(PERFILES) if os.path.isdir(PERFILES) else []:
+        p = _puerto(os.path.join(PERFILES, nombre))
         if p:
             return p
     return 0
@@ -127,7 +131,7 @@ def abrir(ver=False):
     nombre, b = navegador()
     if ver and b.endswith(("chrome-headless-shell", "chrome-headless-shell.exe")):
         raise SystemExit("En este computador mi navegador no tiene ventana.")
-    perfil = os.path.join(CASA, nombre)
+    perfil = os.path.join(PERFILES, nombre)
     os.makedirs(perfil, exist_ok=True)
     try:
         os.remove(os.path.join(perfil, "DevToolsActivePort"))

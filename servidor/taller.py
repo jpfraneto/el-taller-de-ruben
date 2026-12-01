@@ -49,10 +49,18 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
 WIN = sys.platform == "win32"
-PRIV = os.environ.get("TALLER_PRIV") or (
+# Más de un Rubén en el mismo computador (2026-12-01): cada uno es su propio proceso, con su bot, su carpeta del negocio
+# y su memoria. El primero vive en PRIV_RAIZ; los que se agregan, en PRIV_RAIZ/rubenes/<id>. Comparten el programa, Python,
+# el oído y la cuenta de la IA. --ruben <id> (launchd, la llave Run de Windows) o TALLER_RUBEN dicen cuál es este.
+if "--ruben" in sys.argv[1:-1]:
+    os.environ["TALLER_RUBEN"] = sys.argv[sys.argv.index("--ruben") + 1]  # y así lo heredan sus hijos (el servidor del vigilante)
+RUBEN = re.sub(r"[^a-z0-9]", "", os.environ.get("TALLER_RUBEN", "").lower())[:12]
+PRIV_RAIZ = os.environ.get("TALLER_PRIV") or (
     os.path.join(HOME, "Library", "Application Support", "ElTaller") if sys.platform == "darwin"
     else os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local"), "ElTaller") if WIN
     else os.path.join(HOME, ".config", "eltaller"))
+PRIV = os.path.join(PRIV_RAIZ, "rubenes", RUBEN) if RUBEN else PRIV_RAIZ
+RUBENES = os.path.join(PRIV_RAIZ, "rubenes.json")  # los Rubén de este computador: el primero y los que se agregaron
 GIT_WIN = os.path.join(BASE, ".git-win")  # Windows: el Git portátil que deja install.ps1 (Claude Code necesita su bash)
 
 if WIN:  # Windows (2026-12-01, el computador de Mati). Lo que en Mac viene solo:
@@ -109,7 +117,7 @@ IGRAPH = (os.environ.get("TALLER_IG_BASE") or "https://graph.instagram.com").rst
 REPARTO = (os.environ.get("TALLER_REPARTO") or "https://reparto.turuben.cl").rstrip("/")
 REPARTOS_VIEJOS = ("https://eltallerconjp.jpfraneto.com", "https://reparto.eltallerderuben.cl")  # se mudan solos a REPARTO
 CONFIG = os.path.join(PRIV, "config.json")
-LABEL = "com.eltaller.servidor"
+LABEL = "com.eltaller.servidor" + ("." + RUBEN if RUBEN else "")
 PLIST = os.path.join(HOME, "Library", "LaunchAgents", LABEL + ".plist")
 MAX_WA, MAX_IG = 3800, 950  # largo por mensaje (WhatsApp acepta 4096, Instagram 1000)
 TIEMPO_MAX = 15 * 60       # segundos que puede pensar Claude por mensaje
@@ -319,6 +327,23 @@ def instrucciones(cwd):
             escribir(cl, APUNTE_CLAUDE)
     except OSError as e:
         evento("No pude ordenar AGENTS.md en %s: %s" % (cwd, e), "aviso")
+
+
+def negocio_libre(nombre):
+    """«El negocio de JP», o «El negocio de JP 2» si esa carpeta ya es de otro Rubén de este computador."""
+    ajenos = set()
+    for r in rubenes_todos():
+        if r["id"] != RUBEN:
+            try:
+                with open(os.path.join(r["priv"], "config.json"), encoding="utf-8") as f:
+                    ajenos.add((json.load(f).get("negocio") or {}).get("slug", ""))
+            except (OSError, ValueError):
+                pass
+    n, otro = 1, nombre
+    while slug(otro) in ajenos:
+        n += 1
+        otro = "%s %d" % (nombre, n)
+    return otro
 
 
 def crear_negocio(nombre, dueno, instagram, contexto):
@@ -2634,7 +2659,7 @@ def tg_llego(x):
             return  # su Rubén no le hace caso a nadie más
         nombre = x["nombre"] or "Dueño"
         if not c["negocio"].get("slug"):  # nace con un nombre provisorio: el de verdad lo aprende Rubén en «Tu marca»
-            crear_negocio("El negocio de %s" % nombre, nombre, "", "")
+            crear_negocio(negocio_libre("El negocio de %s" % nombre), nombre, "", "")
         elif c["negocio"].get("dueno") in ("", "Dueño"):
             cambiar(lambda c2: c2["negocio"].update(dueno=nombre))
         texto = codigo  # llego() lo reconoce como el código y lo asocia
@@ -2645,7 +2670,11 @@ def tg_llego(x):
 
 def cuidar_hijos():
     """Mantiene vivos el túnel y el 'no te duermas' mientras corre el servidor."""
+    programa = os.path.getmtime(os.path.abspath(__file__))
     while True:
+        if os.path.getmtime(os.path.abspath(__file__)) != programa and not _proceso.get("p"):  # otro Rubén lo actualizó
+            evento("El programa se actualizó: reiniciando")
+            reiniciarme()
         c = cargar()
         if sys.platform == "darwin" and not _vivo("caffeinate") and shutil.which("caffeinate"):
             _hijos["caffeinate"] = subprocess.Popen(["caffeinate", "-i", "-s", "-w", str(os.getpid())])
@@ -2680,14 +2709,17 @@ def instalar_arranque():
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>%s</string>
-  <key>ProgramArguments</key><array><string>%s</string><string>%s</string></array>
+  <key>ProgramArguments</key><array><string>%s</string><string>%s</string>%s</array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>EnvironmentVariables</key><dict><key>PATH</key><string>%s</string></dict>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>%s</string>%s</dict>
   <key>StandardOutPath</key><string>%s</string>
   <key>StandardErrorPath</key><string>%s</string>
 </dict></plist>
-""" % (LABEL, py, os.path.abspath(__file__), ruta, os.path.join(PRIV, "servidor.log"), os.path.join(PRIV, "servidor.log"))
+""" % (LABEL, py, os.path.abspath(__file__), "<string>--ruben</string><string>%s</string>" % RUBEN if RUBEN else "", ruta,
+       "".join("<key>%s</key><string>%s</string>" % (k, v.replace("&", "&amp;").replace("<", "&lt;")) for k, v in sorted(os.environ.items())
+               if k.startswith("TALLER_") and k not in ("TALLER_PANEL_PORT", "TALLER_WEBHOOK_PORT", "TALLER_RUBEN")),
+       os.path.join(PRIV, "servidor.log"), os.path.join(PRIV, "servidor.log"))
     os.makedirs(os.path.dirname(PLIST), exist_ok=True)
     with open(PLIST, "w") as f:
         f.write(plist)
@@ -3312,11 +3344,15 @@ def actualizar():
 
     def reiniciar():
         time.sleep(1.5)
-        if WIN:  # en Windows execv deja dos servidores: el vigilante lo levanta de nuevo, ya actualizado
-            os._exit(0)
-        os.execv(sys.executable, [sys.executable, os.path.abspath(__file__)])
+        reiniciarme()
     threading.Thread(target=reiniciar, daemon=True).start()
     return "Reiniciando"
+
+
+def reiniciarme():
+    if WIN:  # en Windows execv deja dos servidores: el vigilante lo levanta de nuevo, ya actualizado
+        os._exit(0)
+    os.execv(sys.executable, [sys.executable, os.path.abspath(__file__)] + sys.argv[1:])
 
 
 # ───────────────────────── este computador (para el panel) ─────────────────────────
@@ -3654,6 +3690,7 @@ def panel_datos(c, cl, solo, escuchando):
         "instagram": {"usuario": ig.get("usuario", ""), "conectado": bool(ig.get("verificado_en"))},
         "ia": ia,
         "misiones": misiones(c, ia),
+        "rubenes": lento("rubenes", rubenes, 8) if CON_PANEL else [],
         "hoja": hoja(c),
         "telegram": {"bot": c["telegram"].get("bot", ""), "nombre": c["telegram"].get("nombre", ""),
                      "conectado": bool(c["telegram"].get("verificado_en")), "dueno": bool(c["dueno"].get("telegram")),
@@ -3821,6 +3858,11 @@ def accion(ruta, d):
         except Exception:  # noqa: BLE001
             pass
         return {"bot": b.get("username", ""), "nombre": b.get("first_name", "")}
+    elif ruta == "/api/rubenes/nuevo":
+        _cache.pop("rubenes", None)
+        return nuevo_ruben()
+    elif ruta == "/api/rubenes/quitar":
+        quitar_ruben(d.get("id", ""))
     elif ruta == "/api/marca":  # el Instagram del negocio, escrito en la misión «Tu marca»: Rubén lo mira y cuenta por Telegram
         ig = usuario_instagram(d.get("instagram", ""))
         if not ig:
@@ -4137,12 +4179,162 @@ def elegir_puertos():
     global PANEL_PORT, WEBHOOK_PORT
     if os.environ.get("TALLER_PANEL_PORT") or os.environ.get("TALLER_WEBHOOK_PORT"):
         return
-    panel = PANEL_PORT if _libre(PANEL_PORT) else next((p for p in range(4757, 5150, 10) if _libre(p)), PANEL_PORT)
-    hook = WEBHOOK_PORT if _libre(WEBHOOK_PORT) else next((p for p in range(4758, 5150, 10) if _libre(p) and p != panel), WEBHOOK_PORT)
-    if (panel, hook) != (4747, 4748) or os.path.exists(PUERTOS):
+    ajenos = {p for r in rubenes_todos() if r["id"] != RUBEN for p in (r["panel"], r["webhook"])}
+
+    def libre(p):
+        return p not in ajenos and _libre(p)
+    panel = PANEL_PORT if libre(PANEL_PORT) else next((p for p in range(4757, 5150, 10) if libre(p)), PANEL_PORT)
+    hook = WEBHOOK_PORT if libre(WEBHOOK_PORT) else next((p for p in range(4758, 5150, 10) if libre(p) and p != panel), WEBHOOK_PORT)
+    if RUBEN or (panel, hook) != (4747, 4748) or os.path.exists(PUERTOS):
         with open(PUERTOS, "w", encoding="utf-8") as f:
             json.dump({"panel": panel, "webhook": hook}, f)
     PANEL_PORT, WEBHOOK_PORT = panel, hook
+    anotar_puertos()
+
+
+# ───────────────────────── los Rubén de este computador ─────────────────────────
+def _leer_rubenes():
+    try:
+        with open(RUBENES, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _guardar_rubenes(r):
+    os.makedirs(PRIV_RAIZ, exist_ok=True)
+    with open(RUBENES + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(r, f, ensure_ascii=False, indent=1)
+    os.replace(RUBENES + ".tmp", RUBENES)
+
+
+def anotar_puertos():
+    """Cada Rubén anota sus puertos al encender (los del primero pueden venir de TALLER_PANEL_PORT): así los otros saben
+    dónde está y no los pisan."""
+    with _lock_rubenes:
+        r = _leer_rubenes()
+        if RUBEN:
+            for x in r.get("rubenes", []):
+                if x["id"] == RUBEN:
+                    x.update(panel=PANEL_PORT, webhook=WEBHOOK_PORT)
+        else:
+            r["principal"] = {"panel": PANEL_PORT, "webhook": WEBHOOK_PORT}
+        _guardar_rubenes(r)
+
+
+_lock_rubenes = threading.Lock()
+
+
+def rubenes_todos():
+    """[{id, panel, webhook, priv}]: el primero (id "") y los que se agregaron, en orden."""
+    r = _leer_rubenes()
+    p = r.get("principal") or {}
+    if not RUBEN:
+        p = {"panel": PANEL_PORT, "webhook": WEBHOOK_PORT}
+    elif not p:
+        try:
+            with open(os.path.join(PRIV_RAIZ, "puertos.json"), encoding="utf-8") as f:
+                p = json.load(f)
+        except (OSError, ValueError):
+            p = {}
+    out = [{"id": "", "panel": int(p.get("panel") or 4747), "webhook": int(p.get("webhook") or 4748), "priv": PRIV_RAIZ}]
+    return out + [dict(x, priv=os.path.join(PRIV_RAIZ, "rubenes", x["id"])) for x in r.get("rubenes", [])]
+
+
+def _responde(puerto, espera=5):
+    try:
+        urllib.request.urlopen("http://127.0.0.1:%d/" % puerto, timeout=espera).close()
+        return True
+    except urllib.error.HTTPError:
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def rubenes():
+    """Para el selector de la hoja: cada Rubén de este computador con su nombre, su bot, su hoja y si está andando."""
+    out = []
+    for r in rubenes_todos():
+        if r["id"] == RUBEN:
+            c2 = cargar()
+        else:
+            try:
+                with open(os.path.join(r["priv"], "config.json"), encoding="utf-8") as f:
+                    c2 = json.load(f)
+            except (OSError, ValueError):
+                c2 = {}
+        tg, neg = c2.get("telegram") or {}, c2.get("negocio") or {}
+        out.append({"id": r["id"], "nombre": tg.get("nombre", ""), "bot": tg.get("bot", ""), "negocio": neg.get("nombre", ""),
+                    "hoja": "http://localhost:%d/" % r["panel"], "yo": r["id"] == RUBEN,
+                    "vivo": r["id"] == RUBEN or _responde(r["panel"], .4)})
+    return out
+
+
+def nuevo_ruben():
+    """«Agregar otro Rubén»: uno más en este computador, con su propio proceso (su arranque, su vigilante), su carpeta
+    privada y sus puertos. Nace vacío y hace sus cuatro misiones, como el primero. Devuelve la dirección de su hoja."""
+    if not (sys.platform == "darwin" or WIN):
+        raise ValueError("En este computador, por ahora, vive un solo Rubén")
+    id_ = secrets.token_hex(3)
+    with _lock_rubenes:
+        ocupados = {p for r in rubenes_todos() for p in (r["panel"], r["webhook"])}
+        panel = next(p for p in range(4757, 5150, 10) if p not in ocupados and _libre(p))
+        hook = next(p for p in range(panel + 1, 5150, 10) if p not in ocupados and _libre(p))
+        priv = os.path.join(PRIV_RAIZ, "rubenes", id_)
+        os.makedirs(priv, mode=0o700, exist_ok=True)
+        with open(os.path.join(priv, "puertos.json"), "w", encoding="utf-8") as f:
+            json.dump({"panel": panel, "webhook": hook}, f)
+        r = _leer_rubenes()
+        r.setdefault("rubenes", []).append({"id": id_, "panel": panel, "webhook": hook, "creado": ahora()})
+        _guardar_rubenes(r)
+    env = {k: v for k, v in os.environ.items() if k not in ("TALLER_PANEL_PORT", "TALLER_WEBHOOK_PORT")}
+    env["TALLER_RUBEN"] = id_
+    a = subprocess.run([sys.executable] + (["-X", "utf8"] if WIN else []) + [os.path.abspath(__file__), "--ruben", id_, "--arranque"],
+                       env=env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+    if a.returncode != 0:
+        raise RuntimeError("No pude encender al Rubén nuevo: %s" % (a.stderr or a.stdout)[-300:])
+    for _ in range(60):
+        if _responde(panel, 1):
+            break
+        time.sleep(.5)
+    evento("Nació otro Rubén en este computador")
+    return {"id": id_, "hoja": "http://localhost:%d/" % panel}
+
+
+def quitar_ruben(id_):
+    """Quita un Rubén que se agregó y nunca nació (sin bot): lo apaga, saca su arranque y borra su carpeta privada."""
+    x = next((r for r in rubenes_todos() if r["id"] == id_ and id_), None)
+    if not x or id_ == RUBEN:
+        raise ValueError("Ese Rubén no se puede quitar desde aquí")
+    if any(r["id"] == id_ and r["bot"] for r in rubenes()):
+        raise ValueError("Ese Rubén ya nació: no se quita con un clic")
+    if WIN:
+        import winreg
+        try:
+            with open(os.path.join(x["priv"], "vigilante.pid")) as f:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", f.read().strip()], capture_output=True)
+        except OSError:
+            pass
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+                winreg.DeleteValue(k, "ElTaller-" + id_)
+        except OSError:
+            pass
+    else:
+        etiqueta = "com.eltaller.servidor." + id_
+        subprocess.run(["launchctl", "bootout", "gui/%d/%s" % (os.getuid(), etiqueta)], capture_output=True)
+        try:
+            os.remove(os.path.join(HOME, "Library", "LaunchAgents", etiqueta + ".plist"))
+        except OSError:
+            pass
+    with _lock_rubenes:
+        r = _leer_rubenes()
+        r["rubenes"] = [y for y in r.get("rubenes", []) if y["id"] != id_]
+        _guardar_rubenes(r)
+    time.sleep(1)
+    shutil.rmtree(x["priv"], ignore_errors=True)
+    _cache.pop("rubenes", None)
+    evento("Quité un Rubén que no alcanzó a nacer")
 
 
 def arranque():
@@ -4167,6 +4359,7 @@ def arranque():
 # Al iniciar sesión, Windows corre el vigilante (HKCU\…\Run: sin permisos de administrador). El vigilante, sin ventana
 # (pythonw), corre el servidor y lo levanta de nuevo si se cae o se actualiza. Uno solo de cada uno: un candado en PRIV.
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+RUN_NOMBRE = "ElTaller" + ("-" + RUBEN if RUBEN else "")
 VIGILANTE_PID = os.path.join(PRIV, "vigilante.pid")
 _candados = []
 
@@ -4180,7 +4373,7 @@ def arranque_windows_registrado():
     import winreg
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-            return winreg.QueryValueEx(k, "ElTaller")[0]
+            return winreg.QueryValueEx(k, RUN_NOMBRE)[0]
     except OSError:
         return ""
 
@@ -4200,9 +4393,9 @@ def _candado(nombre):
 
 def arranque_windows():
     import winreg
-    linea = '"%s" -X utf8 "%s" --vigilar' % (_pythonw(), os.path.abspath(__file__))
+    linea = '"%s" -X utf8 "%s" --vigilar' % (_pythonw(), os.path.abspath(__file__)) + (" --ruben " + RUBEN if RUBEN else "")
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-        winreg.SetValueEx(k, "ElTaller", 0, winreg.REG_SZ, linea)
+        winreg.SetValueEx(k, RUN_NOMBRE, 0, winreg.REG_SZ, linea)
     try:  # el vigilante de antes (y su servidor, con él)
         with open(VIGILANTE_PID) as f:
             viejo = int(f.read().strip() or 0)
@@ -4212,7 +4405,7 @@ def arranque_windows():
     except (OSError, ValueError):
         pass
     elegir_puertos()
-    subprocess.Popen([_pythonw(), "-X", "utf8", os.path.abspath(__file__), "--vigilar"], cwd=HOME, close_fds=True,
+    subprocess.Popen([_pythonw(), "-X", "utf8", os.path.abspath(__file__), "--vigilar"] + (["--ruben", RUBEN] if RUBEN else []), cwd=HOME, close_fds=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      creationflags=0x00000008 | 0x00000200 | 0x08000000)  # DETACHED | NEW_PROCESS_GROUP | NO_WINDOW
     print("Arranque automático listo (al iniciar sesión en Windows)")
@@ -4223,20 +4416,16 @@ def despertar():
     """--despertar (Windows): el acceso «Rubén» del escritorio y del menú Inicio. Si Rubén anda, abre su hoja; si no
     (se cayó, o el vigilante está esperando para reintentar), lo levanta de nuevo y la abre apenas responde. Así, tocar a
     Rubén lo despierta: Mati no necesita saber nada más."""
-    def responde(puerto):
-        try:
-            urllib.request.urlopen("http://127.0.0.1:%d/" % puerto, timeout=5).close()
-            return True
-        except urllib.error.HTTPError:
-            return True
-        except Exception:  # noqa: BLE001
-            return False
+    for r in rubenes_todos()[1:]:  # los que se agregaron: cada uno con su vigilante
+        if r["id"] != RUBEN and not _responde(r["panel"]):
+            subprocess.Popen([_pythonw(), "-X", "utf8", os.path.abspath(__file__), "--ruben", r["id"], "--arranque"], cwd=HOME,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     puerto = int(_puertos().get("panel") or PANEL_PORT)
-    if not responde(puerto):
+    if not _responde(puerto):
         arranque_windows()
         puerto = int(_puertos().get("panel") or PANEL_PORT)
         for _ in range(60):
-            if responde(puerto):
+            if _responde(puerto):
                 break
             time.sleep(1)
     os.startfile("http://localhost:%d/" % puerto)
@@ -4615,6 +4804,8 @@ def main():
             sys.exit(3)
     cargar()
     atajo()
+    if CON_PANEL:
+        anotar_puertos()  # los otros Rubén del computador saben dónde está este
     hilos = [trabajador, cuidar_hijos, recoger_conexion, escuchar_taller, escuchar_telegram, buscar_version, hilo_espacio,
              vigilar_pin] + ([preparar_oido] if WIN else [])
     if CON_PANEL:
