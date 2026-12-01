@@ -4412,7 +4412,7 @@ def arranque_windows():
     print("PANEL http://localhost:%d" % PANEL_PORT)  # install.ps1 lee esta línea para abrir el panel donde quedó
 
 
-def despertar():
+def despertar_windows():  # (no «despertar»: ese nombre es el de cuando vuelve el cupo, y vigilar_pin lo llama cada 4 s)
     """--despertar (Windows): el acceso «Rubén» del escritorio y del menú Inicio. Si Rubén anda, abre su hoja; si no
     (se cayó, o el vigilante está esperando para reintentar), lo levanta de nuevo y la abre apenas responde. Así, tocar a
     Rubén lo despierta: Mati no necesita saber nada más."""
@@ -4790,7 +4790,7 @@ def main():
     if "--vigilar" in sys.argv:
         return vigilar()
     if "--despertar" in sys.argv:
-        return despertar()
+        return despertar_windows()
     if len(sys.argv) > 1 and sys.argv[1] in ORDENES:
         sys.exit(cli(sys.argv[1:]))
     os.makedirs(PRIV, mode=0o700, exist_ok=True)
