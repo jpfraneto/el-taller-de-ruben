@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>El Taller de Rubén</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230e0d0b'/%3E%3Ctext x='31' y='43' text-anchor='middle' font-family='Georgia,serif' font-style='italic' font-size='32' fill='%23ffffff'%3Ejp%3C/text%3E%3Ccircle cx='50' cy='42' r='3.5' fill='%23FFD23F'/%3E%3C/svg%3E" />
+<link rel="icon" type="image/webp" href="/img/icono.webp" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@700;800;900&family=Inter:wght@400;500;600;700&family=Fraunces:ital,opsz,wght@1,9..144,500&family=JetBrains+Mono:wght@500&family=Waiting+for+the+Sunrise&display=swap" rel="stylesheet" />
@@ -245,8 +245,8 @@
   .logo small { margin-top: -6px; font-size: 11.5px; color: var(--dim); }
   .logo:hover .disco, .logo:focus-visible .disco, .logo.va .disco, .logo.lista .disco { background: var(--c); color: #fff; box-shadow: 0 8px 20px rgba(0,0,0,.14); transform: translateY(-2px); }
   .logo:focus-visible { outline: none; }
-  .logos.eligiendo .logo:not(.va) .disco { filter: grayscale(1) brightness(0); opacity: .78; box-shadow: inset 0 0 0 1.6px #000; }
-  .logos.eligiendo .logo:not(.va):hover .disco { filter: none; opacity: 1; }
+  .logos.eligiendo .logo:not(.va):not(.sel) .disco { filter: grayscale(1) brightness(0); opacity: .78; box-shadow: inset 0 0 0 1.6px #000; }
+  .logos.eligiendo .logo:not(.va):not(.sel):hover .disco { filter: none; opacity: 1; }
   .logo.va .disco::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; border: 3px solid transparent; border-top-color: var(--c);
     border-right-color: var(--c); animation: gira .9s linear infinite; }
   .logo.lista .disco::after { content: "✓"; position: absolute; right: -4px; bottom: -2px; width: 26px; height: 26px; border-radius: 50%; display: grid;
@@ -311,20 +311,7 @@
   .lado h2 { margin: 0; font: 400 clamp(40px, 5vw, 58px)/.95 var(--hand); overflow-wrap: anywhere; }
   .lado .d { margin: 0; max-width: 34em; color: var(--mute); font-size: 16px; line-height: 1.5; }
   .cuerpo { display: grid; gap: 14px; min-width: 0; }
-  .pasos-m { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; counter-reset: p; }
-  .pasos-m > li { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 6px 12px; counter-increment: p; min-width: 0; }
-  .pasos-m > li::before { content: counter(p); grid-row: span 3; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; padding-top: 4px;
-    box-shadow: inset 0 0 0 1.6px var(--ink); font: 400 22px/1 var(--hand); }
-  .pasos-m > li > * { grid-column: 2; min-width: 0; }
-  .pasos-m p { margin: 0; font-size: 15.5px; line-height: 1.5; }
-  .donde { display: inline-flex; align-items: center; gap: 6px; width: fit-content; padding: 3px 10px 3px 7px; border-radius: 99px;
-    font: 700 10.5px/1.6 var(--sans); letter-spacing: .1em; text-transform: uppercase; background: var(--panel2); color: var(--ink); }
-  .donde svg { width: 14px; height: 14px; flex: none; }
-  .donde.tel { background: var(--gorro); color: var(--gorro-ink); }
-  .ej { padding: 1px 6px; border-radius: 6px; background: var(--panel2); font: 500 13.5px var(--mono); overflow-wrap: anywhere; }
   .codigo-m { width: fit-content; padding: 6px 14px 2px; border: 2px dashed var(--line2); border-radius: 12px; font: 400 34px/1.1 var(--hand); letter-spacing: .08em; user-select: all; }
-  .qr-m { display: flex; align-items: center; gap: 12px 18px; flex-wrap: wrap; margin-top: 2px; }
-  .qr-m .sutil { flex: 1 1 160px; width: fit-content; max-width: 220px; line-height: 1.5; border: 0; text-decoration: underline; text-underline-offset: 3px; }
   .misiones .qr { width: 124px; height: 124px; padding: 6px; border-radius: 12px; transform: rotate(-1.5deg); box-shadow: 0 10px 26px rgba(70,45,10,.16); }
   .misiones .btn { border-radius: 12px; padding: 12px 18px; font-size: 15px; width: fit-content; }
   .misiones .fila-in { margin: 0; }
@@ -332,9 +319,6 @@
   .misiones .nota { color: var(--dim); font-size: 13px; }
   .misiones .espera { background: var(--panel); }
   .misiones .caido { color: #8a2a1e; }
-  .burbuja { position: relative; display: grid; gap: 4px; padding: 12px 16px; max-width: 32em; border-radius: 18px 18px 18px 4px; background: var(--bg);
-    box-shadow: 0 8px 22px rgba(70,45,10,.12); font-size: 15px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .burbuja small { font: 700 10.5px var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); white-space: normal; }
   .escribe { display: inline-flex; align-items: center; gap: 10px; margin: 0; color: var(--mute); }
   .escribe i { display: inline-flex; gap: 4px; }
   .escribe i b { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: punto 1.2s infinite; }
@@ -344,6 +328,72 @@
     color: var(--dim); font-size: 13.5px; }
   .mis-pie b { margin-right: 6px; font: 400 23px/1 var(--hand); color: var(--ink); }
   .mis-pie p { margin: 0; min-width: 0; }
+  /* misión 1: los tres pasos con lo que va a ver en Telegram, dibujado */
+  .pasos-g { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; counter-reset: p; }
+  .pasos-g > li { display: grid; grid-template-columns: 30px minmax(0, 1fr) minmax(0, 1.25fr); align-items: center; gap: 12px; counter-increment: p; min-width: 0; }
+  .pasos-g > li::before { content: counter(p); width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; padding-top: 3px;
+    box-shadow: inset 0 0 0 1.8px var(--gorro); color: #9a6f00; font: 400 21px/1 var(--hand); }
+  .pasos-g p { margin: 0; font-size: 15px; line-height: 1.45; }
+  .pasos-g p small { display: block; margin-top: 3px; color: var(--dim); font-size: 12.5px; }
+  .tg { min-width: 0; padding: 10px 12px; border-radius: 16px; background: #fff; box-shadow: 0 6px 18px rgba(70,45,10,.12); color: #1c1c1e;
+    font: 13px/1.35 -apple-system, "Segoe UI", system-ui, sans-serif; display: grid; gap: 7px; transform: rotate(-.6deg); }
+  .tg.chat { background: #dfe9d3; }
+  .tg-bus { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px; background: #eeeef0; color: #1c1c1e; }
+  .tg-bus::before { content: ""; width: 11px; height: 11px; border: 1.8px solid #8e8e93; border-radius: 50%; flex: none; }
+  .tg-bus i { width: 1.5px; height: 14px; background: #2f7fe8; animation: cursor 1s steps(1) infinite; }
+  @keyframes cursor { 50% { opacity: 0; } }
+  .tg-fila { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .tg-fila img, .tg-av { width: 34px; height: 34px; border-radius: 50%; flex: none; object-fit: cover; }
+  .tg-av { display: grid; place-items: center; color: #fff; font: 600 15px var(--sans); background: linear-gradient(180deg, #ff8a7a, #e8544a); }
+  .tg-fila b { display: flex; align-items: center; gap: 4px; font-weight: 600; }
+  .tg-fila b::after { content: ""; width: 13px; height: 13px; border-radius: 50%; background: #2f7fe8 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='4'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center/9px no-repeat; }
+  .tg-fila b.sin::after { display: none; }
+  .tg-fila small { display: block; color: #8e8e93; font-size: 11.5px; }
+  .tg-b { max-width: 92%; padding: 6px 10px; border-radius: 12px 12px 12px 4px; background: #fff; overflow-wrap: anywhere; }
+  .tg-b.yo { justify-self: end; border-radius: 12px 12px 4px 12px; background: #e1fec6; color: #2f7fe8; }
+  .tg-b code { display: block; margin-top: 3px; padding: 2px 6px; border-radius: 6px; background: #fff4c7; color: #1c1c1e; font: 600 12.5px var(--mono); }
+  .tg-b em { font-style: normal; color: #8e8e93; font-size: 10.5px; margin-left: 6px; }
+  .token-f { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; margin-top: 4px; }
+  .token-f .btn, .ig-f .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+  /* misión 2: elegir la IA y, abajo, una tarjeta que dice en qué va: revisar, instalar, conectar, ¡piensa! */
+  .ia-card { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 16px; background: var(--panel, rgba(255,255,255,.6));
+    box-shadow: inset 0 0 0 1.5px var(--line2, rgba(0,0,0,.14)); min-width: 0; flex-wrap: wrap; }
+  .ia-card .ic { width: 44px; height: 44px; border-radius: 12px; flex: none; display: grid; place-items: center; background: #1f2233; color: #fff; }
+  .ia-card .ic svg { width: 22px; height: 22px; }
+  .ia-card .ic.gira { background: none; box-shadow: inset 0 0 0 3px var(--line2, rgba(0,0,0,.14)); position: relative; }
+  .ia-card .ic.gira::after { content: ""; position: absolute; inset: 0; border-radius: 12px; border: 3px solid transparent; border-top-color: var(--c, currentColor); animation: gira .9s linear infinite; }
+  .ia-card .ic.ok { background: #f3c33a; color: #2b1e02; box-shadow: 0 0 0 6px rgba(243,195,58,.25); }
+  .ia-card .tx { flex: 1 1 200px; min-width: 0; display: grid; gap: 2px; }
+  .ia-card .tx b { font-size: 15.5px; }
+  .ia-card .tx span { color: var(--mute); font-size: 13.5px; line-height: 1.45; }
+  .ia-card .btn { flex: none; }
+  .logo.sel .disco { background: var(--c); color: #fff; box-shadow: 0 8px 20px rgba(0,0,0,.14); }
+  .logo.sel .disco::after { content: "✓"; position: absolute; right: -4px; top: -2px; width: 24px; height: 24px; border-radius: 50%; display: grid;
+    place-items: center; background: var(--ink, #2c3592); color: #fff; font: 700 13px/1 var(--sans, inherit); }
+  /* misión 3: el QR y el teléfono con SU Rubén (el nombre que le puso) y el botón Iniciar */
+  .saludo-g { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: center; }
+  .qr-card { display: grid; justify-items: center; gap: 10px; padding: 14px; border-radius: 18px; background: #fff; box-shadow: 0 10px 26px rgba(70,45,10,.14); }
+  .qr-card .qr { transform: none; box-shadow: none; padding: 0; }
+  .qr-card a { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 10px; background: #e8f1fd; color: #1f6fd6; font: 600 13.5px var(--sans); text-decoration: none; }
+  .tel-m { justify-self: start; width: 100%; max-width: 230px; display: grid; gap: 10px; padding: 12px 12px 14px; border-radius: 26px; background: #dfe9d3;
+    box-shadow: inset 0 0 0 5px #1c1c1e, 0 14px 30px rgba(70,45,10,.18); color: #1c1c1e; font: 13px/1.35 -apple-system, "Segoe UI", system-ui, sans-serif; transform: rotate(1.2deg); }
+  .tel-m .cab { display: grid; justify-items: center; gap: 4px; padding: 10px 6px 6px; }
+  .tel-m .cab .tg-av { width: 46px; height: 46px; font-size: 20px; }
+  .tel-m .cab b { font-weight: 600; font-size: 14.5px; text-align: center; overflow-wrap: anywhere; }
+  .tel-m .cab small { color: #6d7a63; font-size: 11.5px; margin-top: -3px; }
+  .tel-m .desc { margin: 0 4px; padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,.85); font-size: 12px; text-align: center; }
+  .tel-m .ini { margin: 4px 4px 0; padding: 10px; border-radius: 12px; background: #3390ec; color: #fff; font-weight: 600; text-align: center; animation: llama 2.4s ease-in-out infinite; }
+  @keyframes llama { 50% { box-shadow: 0 0 0 6px rgba(51,144,236,.22); } }
+  .mano { margin: 0; font: 400 24px/1.1 var(--hand); color: var(--ink); }
+  .mano mark { background: linear-gradient(transparent 55%, rgba(243,195,58,.55) 55%); color: inherit; padding: 0 2px; }
+  /* misión 4: una pregunta y un campo */
+  .ig-f { display: grid; gap: 14px; }
+  .ig-f .pregunta { margin: 0; font-size: 18px; color: var(--mute); }
+  .ig-in { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; border-radius: 14px; background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--line2); }
+  .ig-in svg { width: 28px; height: 28px; flex: none; }
+  .ig-in input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; padding: 10px 0; font: 500 17px var(--sans); color: var(--ink); }
+  .ig-f .btn { width: 100%; padding: 15px 18px; font-size: 16px; }
+  .hecha-l { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
   @media (max-width: 760px) {
     .mis-top h1 { font-size: 24px; }
     .riel small { font-size: 11px; }
@@ -353,6 +403,10 @@
     .arte { max-width: 210px; }
     .sello { font-size: 28px; }
     .lado { gap: 14px; }
+    .pasos-g > li { grid-template-columns: 30px minmax(0, 1fr); }
+    .pasos-g .tg { grid-column: 2; }
+    .saludo-g { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+    .tel-m { justify-self: center; }
   }
 
   /* la hoja (0.15): lo que ve el dueño después de las misiones. No es un panel: Rubén, qué está haciendo, lo que lo
@@ -708,33 +762,55 @@
     grok: ["#000000", "M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815"],
     gemini: ["linear-gradient(135deg, #4285f4, #9b72cb 55%, #d96570)", "M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"]
   };
+  var ICONO_IA = {
+    term: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8l4 4-4 4M12.5 16.5H19"/></svg>',
+    ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg>',
+    abrir: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>'
+  };
+  function tarjeta(ic, titulo, texto, boton, color) {
+    return el("div", { class: "ia-card", style: color ? "--c:" + color : "" }, [el("span", { class: "ic " + ic, html: ic === "gira" ? "" : ICONO_IA[ic] }),
+      el("div", { class: "tx" }, [el("b", { text: titulo }), texto ? el("span", { html: texto }) : null]), boton || null]);
+  }
   function tarjetasIA(cont) {
-    var I = P.ia, ent = P.trabajos.entrar || {}, va = ent.estado === "corriendo" ? ent.ia : "", x0 = null;
-    var fila = el("div", { class: "logos" + (va ? " eligiendo" : "") });
+    var I = P.ia, ent = P.trabajos.entrar || {}, corre = ent.estado === "corriendo";
+    var sel = ent.ia && (corre || ent.fase === "falta_entrar" || ent.estado === "error") ? ent.ia : "";
+    var x0 = sel ? I.lista.filter(function (y) { return y.id === sel; })[0] : null;
+    if (x0 && !corre && x0.sesion) { sel = ""; x0 = null; }  // entró por otro lado: ya está
+    var fila = el("div", { class: "logos" + (sel ? " eligiendo" : "") });
     I.lista.forEach(function (x) {
-      var L = LOGO[x.id] || ["currentColor", ""], lista = !va && I.elegida === x.id && x.sesion;
-      if (x.id === va) x0 = x;
-      var b = el("button", { type: "button", class: "logo" + (x.pronto ? " pronto" : "") + (x.id === va ? " va" : "") + (lista ? " lista" : ""),
-        style: "--c:" + L[0], "aria-pressed": String(x.id === va || lista), "aria-label": x.nombre + (x.pronto ? " (pronto)" : ""),
-        onclick: function () { if (x.pronto) return toast(x.nombre + " llega pronto: Google cambió cómo se entra"); if (x.id !== va) accion("/api/ia/conectar", { id: x.id }); } }, [
+      var L = LOGO[x.id] || ["currentColor", ""], lista = !sel && I.elegida === x.id && x.sesion;
+      var b = el("button", { type: "button", class: "logo" + (x.pronto ? " pronto" : "") + (x.id === sel ? (corre ? " va" : " sel") : "") + (lista ? " lista" : ""),
+        style: "--c:" + L[0], "aria-pressed": String(x.id === sel || lista), "aria-label": x.nombre + (x.pronto ? " (pronto)" : ""),
+        onclick: function () {
+          if (x.pronto) return toast(x.nombre + " llega pronto: Google cambió cómo se entra");
+          if (lista || (x.id === sel && corre)) return;
+          accion("/api/ia/conectar", { id: x.id, entrar: false });
+        } }, [
         el("span", { class: "disco", html: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + L[1] + '"/></svg>' }),
         el("b", { text: x.nombre }), el("small", { text: x.pronto ? "pronto" : "de " + x.de })]);
       fila.append(b);
     });
-    var est = el("div", { class: "logo-est" }), n = x0 && x0.nombre;
-    if (x0 && ent.fase === "instalando") est.append(el("p", { text: "Instalando " + n + " en este computador… un par de minutos." }));
-    else if (x0) {
-      est.append(el("p", { html: "Se abrió tu navegador en la página de <b>" + n + "</b>: entra con tu cuenta y vuelve aquí. Necesitas " + x0.necesita + "." }));
+    var est = el("div", { class: "logo-est" }), n = x0 && x0.nombre, prog = x0 && (x0.programa || x0.nombre), c0 = x0 && (LOGO[x0.id] || [])[0];
+    if (x0 && corre && ent.fase === "instalando") est.append(tarjeta("gira", "Instalando " + prog + " en este computador", "Lo necesita " + n + " para trabajar aquí. Un par de minutos: lo hace solo.", null, c0));
+    else if (x0 && corre && ent.fase === "entrando") {
+      est.append(tarjeta("gira", "Entra con tu cuenta de " + n, "Se abrió tu navegador en la página de " + n + ". Entra y vuelve: esto se completa solo.",
+        ent.url ? el("a", { class: "btn sec", href: ent.url, target: "_blank", rel: "noopener", html: ICONO_IA.abrir + " Abrir de nuevo" }) : null, c0));
       if (ent.codigo) est.append(el("p", { text: "Si te pide un código, es este:" }), el("span", { class: "codigo-m", text: ent.codigo }));
       if (ent.pide_codigo) {
         var inp = el("input", { class: "txt", placeholder: "Si " + n + " te muestra un código, pégalo aquí", autocomplete: "off" });
         est.append(el("div", { class: "fila-in" }, [inp, el("button", { class: "btn sec", type: "button", text: "Listo", onclick: function () { if (inp.value.trim()) accion("/api/claude/codigo", { codigo: inp.value.trim() }, "Revisando…"); } })]));
       }
-      if (ent.url) est.append(el("a", { class: "sutil", href: ent.url, target: "_blank", rel: "noopener", text: "¿No se abrió? Ábrela aquí" }));
-    } else if (ent.estado === "error" && ent.ia) est.append(el("p", { class: "caido", text: "No resultó: " + ent.texto + " Toca el logo para intentarlo de nuevo." }));
-    else {
+    } else if (x0 && corre) est.append(tarjeta("gira", "Revisando si este computador tiene " + prog + "…", "", null, c0));
+    else if (x0 && ent.fase === "falta_entrar" && ent.estado !== "error")
+      est.append(tarjeta("term", prog + " está listo en este computador", "Ahora conéctalo con tu cuenta de " + n + " (" + x0.necesita + ").",
+        el("button", { class: "btn", type: "button", html: ICONO_IA.abrir + " Conectar con " + n, onclick: function () { accion("/api/ia/conectar", { id: x0.id, entrar: true }); } })));
+    else if (x0 && ent.estado === "error") est.append(el("p", { class: "caido", text: "No resultó: " + ent.texto + " Toca el logo para intentarlo de nuevo." }));
+    else if (I.lista_ok) {
+      var e0 = I.lista.filter(function (y) { return y.id === I.elegida; })[0];
+      est.append(tarjeta("ok", "¡" + (P.telegram.nombre || "Tu Rubén") + " ya piensa! Con " + e0.nombre + ".", "Con tu cuenta, a precio fijo cada mes. ¿Prefieres otra? Tócala."));
+    } else {
       var av = I.lista.filter(function (y) { return y.aviso; })[0];
-      if (av) est.append(el("p", { class: "caido", text: av.aviso }));
+      est.append(av ? el("p", { class: "caido", text: av.aviso }) : el("p", { class: "nota", text: "Toca una. Rubén revisa si este computador tiene lo que necesita y lo instala si falta." }));
     }
     cont.textContent = ""; cont.append(fila, est);
   }
@@ -743,24 +819,14 @@
   // Una lámina por misión, en fila: se ve la que toca, se puede volver a mirar las hechas y asomarse a las que vienen.
   // Al cumplir una, se estampa «¡Listo!» y la fila corre sola a la siguiente.
   var MIS = {
-    telegram: { t: "Crea tu Rubén", c: "Créalo", img: "nace",
-      d: "Rubén es el maestro chasquilla de tu negocio: le hablas por Telegram, con texto o audios, y él cambia tu página, hace tus reels y ordena lo que sabe. Primero hay que crearlo: dos minutos." },
-    ia: { t: "Dale un cerebro", c: "Su cerebro", img: "cerebro",
-      d: "Rubén piensa con la IA que tú elijas, con tu cuenta. Lo que hace cuenta para tu plan, a precio fijo cada mes." },
-    saludo: { t: "Salúdalo", c: "Salúdalo", img: "saludo",
-      d: "Ábrelo en Telegram y toca Iniciar. Desde ese momento es tuyo: solo tú le das órdenes." },
-    marca: { t: "Tu marca", c: "Tu marca", img: "marca",
-      d: "Rubén te pregunta por el Instagram de tu negocio, lo mira con calma y escribe la primera versión del análisis de tu marca." },
+    telegram: { t: "Crea tu Rubén", c: "Créalo", img: "nace", d: "En Telegram, con BotFather: el bot oficial para crear bots. Dos minutos." },
+    ia: { t: "Dale un cerebro", c: "Su cerebro", img: "cerebro", d: "¿Con qué quieres que piense tu Rubén? Con tu propia cuenta, a precio fijo cada mes." },
+    saludo: { t: "Salúdalo en Telegram", c: "Salúdalo", img: "saludo", d: "" },
+    marca: { t: "Tu marca", c: "Tu marca", img: "marca", d: "" },
     fin: { t: "¡Nació!", img: "saludo", d: "" }
   };
   // ¿esta página se ve en un teléfono? (entonces no hay QR que escanear: se toca el enlace)
   var MOVIL = !!(window.matchMedia && matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 820);
-  var DONDE = {
-    tel: ['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>', MOVIL ? "en Telegram" : "en tu teléfono"],
-    pc: ['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4.5" width="16" height="11" rx="1.5"/><path d="M2 19.5h20"/></svg>', MOVIL ? "aquí" : "en este computador"]
-  };
-  function donde(d) { return el("span", { class: "donde " + d, html: DONDE[d][0] + DONDE[d][1] }); }
-  function paso(d, html, extra) { return el("li", {}, [donde(d), el("p", { html: html })].concat(extra || [])); }
   var enlace = null;  // el enlace para saludarlo (lleva el código de pareo: vence en 30 minutos)
   var vio = false, celebrar = false;  // celebrar: el dueño hizo el recorrido en esta página y acaba de terminarlo
   function saltadas() { try { return localStorage.getItem("taller-misiones") === "fuera"; } catch (e) { return false; } }
@@ -775,49 +841,42 @@
     if (id === "telegram") return "Se llama " + P.telegram.nombre + " · @" + P.telegram.bot;
     if (id === "ia") { var x = P.ia.lista.filter(function (y) { return y.id === P.ia.elegida; })[0]; return x ? "Piensa con " + x.nombre + "." : "Ya piensa."; }
     if (id === "saludo") return "Ya te respondió en Telegram.";
-    return "Lo escribió en tu carpeta: negocio/marca.md";
-  }
-  function ultimoDeRuben() {
-    var c = (E && E.conversacion) || [];
-    for (var i = c.length - 1; i >= 0; i--) if (c[i].de === "amigo" && c[i].canal === "telegram") return c[i];
-    return null;
-  }
-  function burbuja(m) {
-    var t = (m.texto || "").replace(/\*\*?([^*\n]+?)\*\*?/g, "$1"); if (t.length > 460) t = t.slice(0, 440).replace(/\s+\S*$/, "") + "…";
-    return el("div", { class: "burbuja" }, [el("small", { text: (P.telegram.nombre || "Rubén") + " · en Telegram · " + hora(m.fecha) }), el("span", { text: t })]);
+    return P.misiones.instagram ? "@" + P.misiones.instagram : "Lo escribió en tu carpeta: negocio/marca.md";
   }
   function escribe(t) { return el("p", { class: "escribe" }, [el("i", {}, [el("b"), el("b"), el("b")]), el("span", { text: t })]); }
-  function irTelegram(link, texto) {
-    return MOVIL ? el("a", { class: "btn", href: link, target: "_blank", rel: "noopener", text: texto })
-      : el("div", { class: "qr-m" }, [(function () { var q = el("div", { class: "qr" }); qr(q, link); return q; })(),
-        el("a", { class: "sutil", href: link, target: "_blank", rel: "noopener", text: "¿Tienes Telegram en este computador? Ábrelo aquí" })]);
-  }
+  var TG_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M21.9 4.6 18.7 19.3c-.2 1-.9 1.3-1.7.8l-4.8-3.5-2.3 2.2c-.3.3-.5.5-1 .5l.3-4.9 8.9-8c.4-.3-.1-.5-.6-.2L6.5 13.1l-4.7-1.5c-1-.3-1-1 .2-1.5L20.5 3c.9-.3 1.6.2 1.4 1.6z"/></svg>';
+  var IG_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="igg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#fdb44b"/><stop offset=".5" stop-color="#e1306c"/><stop offset="1" stop-color="#833ab4"/></linearGradient></defs><rect x="2.5" y="2.5" width="19" height="19" rx="5.5" fill="none" stroke="url(#igg)" stroke-width="2.2"/><circle cx="12" cy="12" r="4.3" fill="none" stroke="url(#igg)" stroke-width="2.2"/><circle cx="17.4" cy="6.6" r="1.3" fill="#e1306c"/></svg>';
+  var FLECHA = ' <span aria-hidden="true">→</span>';
+  function inicial(n) { return ((n || "R").trim()[0] || "R").toUpperCase(); }
+  var otroBot = false, otraMarca = false;
   // lo que se hace en la misión que toca
   function cuerpoMision(id) {
     if (id === "telegram") {
-      var inp = el("input", { class: "txt", placeholder: "1234567890:AAE…", "aria-label": "El token de tu bot", autocomplete: "off", spellcheck: "false" });
-      var btn = el("button", { class: "btn", type: "submit", text: "Listo" });
-      var f = el("form", { class: "fila-in" }, [inp, btn]);
+      var inp = el("input", { class: "txt", placeholder: "Pega aquí tu token…", "aria-label": "El token de tu bot", autocomplete: "off", spellcheck: "false" });
+      var btn = el("button", { class: "btn", type: "submit", html: "Listo" + FLECHA });
+      var f = el("form", { class: "token-f" }, [inp, btn]);
       f.addEventListener("submit", function (e) {
         e.preventDefault(); if (!inp.value.trim()) return; btn.disabled = true; btn.textContent = "Revisando…";
-        api("/api/telegram", { token: inp.value.trim() }).then(function (j) { inp.blur(); toast("¡Nació tu Rubén! Se llama " + j.nombre); refrescar(); })
-          .catch(function (e) { btn.disabled = false; btn.textContent = "Listo"; toast(e.message, true); });
+        api("/api/telegram", { token: inp.value }).then(function (j) { inp.blur(); toast("¡Nació tu Rubén! Se llama " + j.nombre); refrescar(); })
+          .catch(function (e) { btn.disabled = false; btn.innerHTML = "Listo" + FLECHA; toast(e.message, true); });
       });
-      return el("ol", { class: "pasos-m" }, [
-        paso("tel", MOVIL ? "Abre <b>@BotFather</b>, el bot oficial de Telegram para crear bots."
-          : "Escanea el código con la cámara: se abre <b>@BotFather</b>, el bot oficial de Telegram para crear bots.", irTelegram("https://t.me/BotFather", "Abrir @BotFather")),
-        paso("tel", "Escríbele <b>/newbot</b>. Te pide un nombre, como <span class=\"ej\">Rubén de Café Caro</span>, y un usuario que termine en <b>bot</b>, como <span class=\"ej\">cafecaro_ruben_bot</span>."),
-        paso("pc", "Te responde con un <b>token</b>: una línea larga con dos puntos. Pégalo aquí.", [f,
-          el("small", { class: "nota", text: (MOVIL ? "En Telegram, mantén apretado el token para copiarlo y vuelve a esta página. "
-            : "¿Te quedó en el teléfono? Con iPhone y Mac, cópialo allá y pégalo acá; si no, mándatelo por correo o WhatsApp. ")
-            + "Es la llave de tu Rubén: queda solo en este computador." })])]);
+      var bf = el("img", { src: "/img/botfather.webp", alt: "" });
+      return el("div", { class: "cuerpo" }, [el("ol", { class: "pasos-g" }, [
+        el("li", {}, [el("p", { html: "Abre Telegram y busca <b>@BotFather</b>." + (MOVIL ? ' <a class="sutil" href="https://t.me/BotFather" target="_blank" rel="noopener">Abrirlo</a>' : "") }),
+          el("div", { class: "tg" }, [el("div", { class: "tg-bus", html: "BotFather<i></i>" }),
+            el("div", { class: "tg-fila" }, [bf, el("div", {}, [el("b", { text: "BotFather" }), el("small", { text: "bot" })])])])]),
+        el("li", {}, [el("p", { html: "Escríbele <b>/newbot</b>.<small>Te pide un nombre para tu Rubén y un usuario que termine en «bot». Te habla en inglés.</small>" }),
+          el("div", { class: "tg chat" }, [el("div", { class: "tg-b yo", html: "/newbot<em>10:24 ✓✓</em>" }),
+            el("div", { class: "tg-b", text: "Alright, a new bot. How are we going to call it?" }),
+            el("div", { class: "tg-b yo", html: "Rubén de Café Caro<em>✓✓</em>" })])]),
+        el("li", {}, [el("p", { html: "Copia el <b>token</b> y pégalo aquí.<small>" + (MOVIL ? "Mantén apretado el número largo para copiarlo." : "¿Lo tienes en el teléfono? Con iPhone y Mac, cópialo allá y pégalo acá.") + "</small>" }),
+          el("div", { class: "tg chat" }, [el("div", { class: "tg-b", html: "Use this token to access the HTTP API:<code>1234567890:AAE…</code>" })])])]),
+        f, el("small", { class: "nota", text: "Es la llave de tu Rubén: queda solo en este computador. Si pegas el mensaje entero de BotFather, también sirve." })]);
     }
-    if (id === "ia") {
-      var c = el("div", { class: "cerebro" }); tarjetasIA(c);
-      return el("ol", { class: "pasos-m" }, [paso("pc", "Toca la IA con la que quieres que piense. Se abre su página para que entres con tu cuenta, y listo.", c)]);
-    }
+    if (id === "ia") { var c = el("div", { class: "cerebro" }); tarjetasIA(c); return c; }
     if (id === "saludo") {
-      if (P.telegram.dueno) return escribe(P.telegram.nombre + " te está escribiendo en Telegram…");
+      var nom = P.telegram.nombre || "Tu Rubén";
+      if (P.telegram.dueno) return escribe(nom + " te está escribiendo en Telegram…");
       if (!enlace || Date.now() > enlace.hasta) {
         if (!cuerpoMision.pidiendo) {
           cuerpoMision.pidiendo = true;
@@ -826,36 +885,53 @@
         }
         return escribe("Preparando tu enlace…");
       }
-      return el("ol", { class: "pasos-m" }, [
-        paso("tel", MOVIL ? "Abre a <b>@" + P.telegram.bot + "</b>." : "Escanea el código con la cámara: se abre <b>@" + P.telegram.bot + "</b> en Telegram.",
-          irTelegram(enlace.link, "Abrir @" + P.telegram.bot)),
-        paso("tel", "Toca <b>Iniciar</b>. Se presenta y te pregunta por tu Instagram.<br>Si no pasa nada, escríbele este código:", [
-          el("span", { class: "codigo-m", text: enlace.codigo || "" }),
-          el("small", { class: "nota", text: "Es solo para ti: con él, tu Rubén sabe que tú eres su dueño. Vence en 30 minutos." })])]);
+      var abrir = el("a", { href: enlace.link, target: "_blank", rel: "noopener", html: TG_SVG + " Abrir" });
+      var tel = el("div", { class: "tel-m", "aria-hidden": "true" }, [
+        el("div", { class: "cab" }, [el("span", { class: "tg-av", text: inicial(nom) }), el("b", { text: nom }), el("small", { text: "bot" })]),
+        el("p", { class: "desc", text: "Soy " + nom + ", el Rubén de tu negocio. Toca Iniciar para saludarme." }),
+        el("div", { class: "ini", text: "Iniciar" })]);
+      return el("div", { class: "cuerpo" }, [
+        MOVIL ? el("a", { class: "btn", href: enlace.link, target: "_blank", rel: "noopener", html: TG_SVG + " Abrir a " + nom + " en Telegram" })
+          : el("div", { class: "saludo-g" }, [el("div", { class: "qr-card" }, [(function () { var q = el("div", { class: "qr" }); qr(q, enlace.link); return q; })(), abrir]), tel]),
+        el("p", { class: "mano", html: MOVIL ? "Ábrelo y toca <mark>Iniciar</mark>." : "Escanea, ábrelo y toca <mark>Iniciar</mark>." }),
+        el("small", { class: "nota", html: "¿No pasó nada? Escríbele este código: <b>" + (enlace.codigo || "") + "</b>. Con él sabe que tú eres su dueño (vence en 30 minutos)." })]);
     }
-    var u = ultimoDeRuben(), kids = [];
-    kids.push(el("ol", { class: "pasos-m" }, [paso("tel", "Contéstale con el @ de tu negocio, por ejemplo <span class=\"ej\">@cafecaro</span>. Lo mira con calma y te escribe en unos minutos.")]));
-    if (u) kids.push(burbuja(u));
-    if (P.misiones.trabajando) kids.push(escribe(P.telegram.nombre + " está trabajando…"));
-    return el("div", { class: "cuerpo" }, kids);
+    if (id === "marca") {  // una pregunta: el resto pasa en Telegram, con Rubén
+      var ig = el("input", { placeholder: "@tunegocio", "aria-label": "El Instagram de tu negocio", autocomplete: "off", autocapitalize: "none", spellcheck: "false",
+        value: P.misiones.instagram ? "@" + P.misiones.instagram : "" });
+      var b2 = el("button", { class: "btn", type: "submit", html: "Listo, " + (P.telegram.nombre || "mi Rubén") + " está listo" + FLECHA });
+      var fm = el("form", { class: "ig-f" }, [el("p", { class: "pregunta", text: "¿Cuál es el Instagram de tu negocio?" }), el("label", { class: "ig-in", html: IG_SVG }, [ig]), b2]);
+      fm.addEventListener("submit", function (e) {
+        e.preventDefault(); if (!ig.value.trim()) return ig.focus(); b2.disabled = true;
+        api("/api/marca", { instagram: ig.value }).then(function () { otraMarca = false; refrescar(); })
+          .catch(function (e) { b2.disabled = false; toast(e.message, true); });
+      });
+      return fm;
+    }
+    return null;
   }
   function cuerpoLamina(id, est, i, iAct) {
-    if (id === "fin") {
-      var u = ultimoDeRuben();
-      return el("div", { class: "cuerpo" }, [u ? burbuja(u) : null,
-        el("p", { class: "d", text: "Desde ahora le hablas por Telegram, como a una persona. Pídele cosas concretas: «cambia el horario de mi página», «hazme un reel con este video». Lo que no se deshace (publicar, cobrar, escribirle a otros) te lo pregunta antes." }),
-        el("button", { class: "btn", type: "button", text: "Listo", onclick: salir })]);
-    }
+    var nom = P.telegram.nombre || "tu Rubén";
+    if (id === "fin") return el("div", { class: "cuerpo" }, [
+      el("p", { class: "d", text: (P.misiones.instagram ? "Ya está mirando @" + P.misiones.instagram + " y te escribe por Telegram. " : "") + "Desde ahora, todo pasa ahí: le hablas como a una persona, por escrito o con audios." }),
+      el("button", { class: "btn", type: "button", html: "Listo" + FLECHA, onclick: salir })]);
     if (est === "actual") return cuerpoMision(id);
-    if (est === "hecha") return el("div", { class: "cuerpo" }, [el("p", { class: "d", html: "<b>" + hechaTexto(id) + "</b>" }),
-      i < iAct && iAct < 4 ? el("button", { class: "btn ghost", type: "button", text: "Seguir: " + MIS[P.misiones.actual].t + " →", onclick: function () { mirar(iAct); } }) : null]);
-    return el("p", { class: "espera", text: "Se abre cuando termines «" + MIS[P.misiones.lista[i - 1].id].t + "»." });
+    if (est !== "hecha") return el("p", { class: "espera", text: "Se abre cuando termines «" + MIS[P.misiones.lista[i - 1].id].t + "»." });
+    var seguir = i < iAct && iAct < 4 ? el("button", { class: "btn ghost", type: "button", html: "Seguir: " + MIS[P.misiones.actual].c + FLECHA, onclick: function () { mirar(iAct); } }) : null;
+    if (id === "ia") { var c = el("div", { class: "cerebro" }); tarjetasIA(c); return el("div", { class: "cuerpo" }, [c, seguir]); }
+    if (id === "marca" && otraMarca) return cuerpoMision("marca");
+    var cambiar = null;
+    if (id === "telegram") cambiar = el("button", { class: "sutil", type: "button", text: otroBot ? "¿Seguro? Vas a crear otro y saludarlo de nuevo. Sí, otro bot" : "Usar otro bot",
+      onclick: function () { if (!otroBot) { otroBot = true; return pintarMisiones(); } otroBot = false; enlace = null; accion("/api/telegram/otro", {}, "Listo: pega el token del bot nuevo"); } });
+    if (id === "marca") cambiar = el("button", { class: "sutil", type: "button", text: "Cambiar", onclick: function () { otraMarca = true; pintarMisiones(); } });
+    return el("div", { class: "cuerpo" }, [el("div", { class: "hecha-l" }, [el("p", { class: "d", html: "<b>" + hechaTexto(id) + "</b>" }), cambiar]), seguir]);
   }
   function firma(id, est) {
     var f = [est, P.telegram.nombre, P.misiones.actual];
-    if (est === "actual" && id === "ia") f.push(JSON.stringify(P.ia), JSON.stringify(P.trabajos));
+    if (id === "ia") f.push(JSON.stringify(P.ia), JSON.stringify(P.trabajos.entrar || {}));
     if (est === "actual" && id === "saludo") f.push(enlace && enlace.link, P.telegram.dueno);
-    if (id === "marca" || id === "fin") f.push(P.misiones.trabajando, JSON.stringify(ultimoDeRuben()));
+    if (id === "telegram") f.push(otroBot, P.telegram.bot);
+    if (id === "marca" || id === "fin") f.push(P.misiones.instagram, otraMarca);
     return JSON.stringify(f);
   }
   var lam = {}, vista = 0, antes = -1, hasta = 3;  // vista: la lámina que se ve; hasta: la última a la que se puede ir

@@ -793,6 +793,12 @@ def llego(canal, de, mid, texto, media=None, ts=None):
     c = cargar()
     if de in c["dueno"].get(canal, []):
         anotar("conversacion.jsonl", de="dueno", canal=canal, texto=texto)
+        if canal == "telegram" and c["telegram"].get("pide_ig"):  # lo que contesta al saludo (que no pasó por la IA)
+            ig = usuario_instagram(texto) if not media else ""
+            cambiar(lambda c2: (c2["telegram"].pop("pide_ig", None), ig and c2["negocio"].update(instagram_dado=ig)))
+            texto = ("[El Taller] Al abrirte en Telegram, El Taller lo saludó por ti: «%s». Esto es lo que te contestó; si es el "
+                     "Instagram de su negocio, haz la misión «Tu marca» con la skill /marca.\n\n%s"
+                     % (SALUDO % ((c["negocio"].get("dueno") or "Hola").split()[0], c["telegram"].get("nombre") or "Rubén"), texto))
         if c["encendido"]:
             encolar(canal, de, "dueno", mid, texto, media, ts=ts)
         else:
@@ -808,13 +814,14 @@ def llego(canal, de, mid, texto, media=None, ts=None):
         evento("Dueño asociado por %s (%s)" % (canal, tapar(de)))
         anotar("conversacion.jsonl", de="sistema", canal=canal, texto="El dueño asoció este %s." % canal)
         avisar_pasarela_duenos(c)
-        if c["encendido"] and canal == "telegram" and not marca_lista(c):
-            encolar(canal, de, "dueno", mid, "[El Taller] %s acaba de abrir su Rubén en Telegram: es la primera vez que te escribe. "
-                    "Te puso de nombre «%s»: preséntate con ese nombre. "
-                    "Preséntate en dos o tres líneas, cálido y simple: eres su Rubén, trabajas en su computador para su negocio "
-                    "y te habla por aquí como a una persona (también con audios). Después pregúntale una sola cosa: con qué "
-                    "cuenta de Instagram lo vas a ayudar (la de su negocio). Cuando te la dé, haz la misión «Tu marca» con la "
-                    "skill /marca." % (c["negocio"].get("dueno") or "El dueño", c["telegram"].get("nombre") or "Rubén"), sistema=True)
+        if canal == "telegram" and not marca_lista(c):  # el saludo es siempre el mismo: sale al instante, sin esperar a la IA
+            saludo = SALUDO % ((c["negocio"].get("dueno") or "Hola").split()[0], c["telegram"].get("nombre") or "Rubén")
+            if c["negocio"].get("instagram_dado"):  # ya lo escribió en El Taller
+                saludo = saludo.rsplit("\n\n", 1)[0] + "\n\nYa me pasaste el Instagram de tu negocio (@%s): lo estoy mirando y te cuento." % c["negocio"]["instagram_dado"]
+            else:
+                cambiar(lambda c2: c2["telegram"].update(pide_ig=True))
+            enviar(c, canal, de, saludo)
+            anotar("conversacion.jsonl", de="amigo", canal=canal, texto=saludo)
         elif c["encendido"]:
             encolar(canal, de, "dueno", mid, "[El Taller] %s acaba de conectar su %s con el de su negocio: es la primera vez que te "
                     "escribe por aquí. Salúdalo corto. Si ya hablaron antes (mira tu memoria), sigue donde "
@@ -1378,9 +1385,9 @@ AGENTES = {"claude": agente_claude, "codex": agente_codex, "grok": agente_grok}
 # freedom to choose"). Siempre con su suscripción mensual, nunca una clave de API. Una IA nueva = un adaptador en AGENTES +
 # una fila aquí + cómo se instala y se entra (ia_info, instalar_ia, entrar_ia).
 IAS = [
-    {"id": "claude", "nombre": "Claude", "de": "Anthropic", "necesita": "Claude Pro (US$20 al mes) o Max", "web": "https://claude.ai/upgrade"},
-    {"id": "codex", "nombre": "ChatGPT", "de": "OpenAI", "necesita": "ChatGPT Plus o Pro", "web": "https://chatgpt.com/pricing"},
-    {"id": "grok", "nombre": "Grok", "de": "xAI", "necesita": "SuperGrok o X Premium+", "web": "https://x.ai/grok"},
+    {"id": "claude", "nombre": "Claude", "programa": "Claude Code", "de": "Anthropic", "necesita": "Claude Pro (US$20 al mes) o Max", "web": "https://claude.ai/upgrade"},
+    {"id": "codex", "nombre": "ChatGPT", "programa": "Codex", "de": "OpenAI", "necesita": "ChatGPT Plus o Pro", "web": "https://chatgpt.com/pricing"},
+    {"id": "grok", "nombre": "Grok", "programa": "Grok Build", "de": "xAI", "necesita": "SuperGrok o X Premium+", "web": "https://x.ai/grok"},
     # Gemini: Google cortó la entrada con cuenta personal en su CLI (18-06-2026) y la pasó a Antigravity (agy), que todavía
     # no responde bien sin terminal. Se ve, cerrada, hasta que haya cómo.
     {"id": "gemini", "nombre": "Gemini", "de": "Google", "necesita": "Google AI Pro", "web": "https://gemini.google.com", "pronto": True},
@@ -2535,6 +2542,19 @@ def escuchar_taller():
         cambiar(lambda c2: c2["taller_meta"].update(cursor=cursor, escuchando_en=time.time(), error=""))
 
 
+SALUDO = ("%s, soy %s, tu Rubén. Trabajo en tu computador para darte una mano con tu negocio. Por acá puedes hablarme "
+          "como a cualquier persona, por escrito o con audios.\n\n¿Me pasas el @ de Instagram de tu negocio?")
+
+
+def usuario_instagram(texto):
+    """«@cafecaro», «cafecaro», «instagram.com/cafecaro/» → «cafecaro»; si no parece un usuario de Instagram, ""."""
+    t = (texto or "").strip()
+    m = re.search(r"instagram\.com/([A-Za-z0-9_.]{1,30})", t) or re.search(r"(?:^|\s)@([A-Za-z0-9_.]{1,30})", t) \
+        or re.fullmatch(r"([A-Za-z0-9_.]{3,30})", t)
+    u = m.group(1).strip(".").lower() if m else ""
+    return "" if u in ("hola", "dale", "okay", "listo", "bueno", "gracias", "espera", "ahora", "bien") else u
+
+
 SIN_DUENO = ("¡Hola! Acabo de nacer y todavía no sé quién es mi dueño. Si eres tú, escríbeme el código que aparece en "
              "tu computador, en El Taller (es algo como K7P2-QX9M).")
 
@@ -2810,12 +2830,13 @@ def entrar_grok():
     return "Listo"
 
 
-def conectar_ia(id_):
-    """Un clic en el logo: instala si falta, abre la página de la IA para entrar y, con la sesión, Rubén piensa con ella.
-    El panel sigue el avance en _trabajos["entrar"] (fase, url, código)."""
+def conectar_ia(id_, entrar=True):
+    """El logo: revisa si el computador tiene su programa (Claude Code, Codex…) y lo instala si falta. Con entrar=False
+    se detiene ahí (fase "falta_entrar": el panel muestra «Conectar con …»); con entrar, abre la página de la IA para
+    entrar. Con la sesión, Rubén piensa con ella. El panel sigue el avance en _trabajos["entrar"] (fase, url, código)."""
     def fn():
         t = _trabajos["entrar"]
-        t.update(ia=id_)
+        t.update(ia=id_, fase="revisando")
         info = IA_INFO[id_]
         _cache.pop("ia_" + id_, None)
         if not info().get("instalado"):
@@ -2823,6 +2844,9 @@ def conectar_ia(id_):
             IA_INSTALAR[id_]()
             _cache.pop("ia_" + id_, None)
         if not info().get("sesion"):
+            if not entrar:
+                t["fase"] = "falta_entrar"
+                return ""
             t["fase"] = "entrando"
             IA_ENTRAR[id_]()
         _cache.pop("ia_" + id_, None)
@@ -3389,7 +3413,8 @@ def misiones(c, ia):
     (una pieza está lista cuando su revisión pasa, no cuando "se instaló": PLANO.md). Las que vienen se ven, cerradas."""
     tg = c["telegram"]
     hechas = {"telegram": bool(tg.get("verificado_en")), "ia": bool(ia.get("lista_ok")),
-              "saludo": bool(c["dueno"].get("telegram")) and bool(tg.get("respondio_en")), "marca": marca_lista(c)}
+              "saludo": bool(c["dueno"].get("telegram")) and bool(tg.get("respondio_en")),
+              "marca": bool(c["negocio"].get("instagram_dado")) or marca_lista(c)}
     if hechas["marca"] and c["negocio"].get("nombre", "").startswith("El negocio de "):  # Rubén ya sabe cómo se llama
         try:
             with open(os.path.join(carpeta(c), "negocio", "marca.md"), encoding="utf-8") as f:
@@ -3400,7 +3425,7 @@ def misiones(c, ia):
             pass
     lista = [{"id": k, "hecha": hechas[k]} for k in ("telegram", "ia", "saludo", "marca")]
     actual = next((x["id"] for x in lista if not x["hecha"]), "")
-    return {"lista": lista, "actual": actual, "listas": sum(x["hecha"] for x in lista),
+    return {"lista": lista, "actual": actual, "listas": sum(x["hecha"] for x in lista), "instagram": c["negocio"].get("instagram_dado", ""),
             "proximas": [{"id": i, "t": t, "d": d_} for i, t, d_ in PROXIMAS],
             "trabajando": bool(_proceso.get("p")),
             # el recorrido es para quien llega nuevo: un Rubén que ya tenía dueño por WhatsApp sigue con su panel de siempre
@@ -3749,7 +3774,8 @@ def accion(ruta, d):
     elif ruta == "/api/telegram":
         if not telegram:
             raise ValueError("Esta versión de El Taller todavía no trae Telegram: actualízala")
-        tok = d.get("token", "").strip()
+        m = re.search(r"\d{5,}:[A-Za-z0-9_-]{30,}", d.get("token", ""))  # pegó el mensaje entero de BotFather: sirve igual
+        tok = m.group(0) if m else d.get("token", "").strip()
         try:
             b = telegram.yo(tok)
         except telegram.Error as e:
@@ -3757,7 +3783,28 @@ def accion(ruta, d):
         cambiar(lambda c2: c2["telegram"].update(token=tok, bot=b.get("username", ""), nombre=b.get("first_name", ""),
                                                   id=str(b.get("id", "")), offset=0, verificado_en=ahora(), error=""))
         evento("Tu Rubén en Telegram: @%s" % b.get("username", ""))
+        try:  # lo que se ve en el chat vacío, antes de tocar Iniciar
+            telegram.llamar(tok, "setMyDescription", {"description": "Soy %s, el Rubén de tu negocio: trabajo en tu computador. "
+                                                       "Toca Iniciar para saludarme." % b.get("first_name", "tu Rubén")}, timeout=15)
+        except Exception:  # noqa: BLE001
+            pass
         return {"bot": b.get("username", ""), "nombre": b.get("first_name", "")}
+    elif ruta == "/api/marca":  # el Instagram del negocio, escrito en la misión «Tu marca»: Rubén lo mira y cuenta por Telegram
+        ig = usuario_instagram(d.get("instagram", ""))
+        if not ig:
+            raise ValueError("Escribe el @ de Instagram de tu negocio, como @cafecaro")
+        c = cambiar(lambda c2: (c2["negocio"].update(instagram_dado=ig), c2["telegram"].pop("pide_ig", None)))
+        dueno_tg = (c["dueno"].get("telegram") or [""])[0]
+        if dueno_tg and c["encendido"]:
+            encolar("telegram", dueno_tg, "dueno", "", "[El Taller] Tu dueño escribió en El Taller el Instagram de su negocio: @%s. "
+                    "Haz la misión «Tu marca» con la skill /marca, y cuéntale por Telegram en una línea que ya lo estás mirando." % ig,
+                    sistema=True)
+        evento("El Instagram del negocio: @%s" % ig)
+        return {"instagram": ig}
+    elif ruta == "/api/telegram/otro":  # se arrepintió del bot: vuelve a la misión 1 (su dueño y su saludo eran de ese bot)
+        cambiar(lambda c2: (c2["telegram"].update(token="", bot="", nombre="", id="", offset=0, verificado_en="", respondio_en="",
+                                                  error=""), c2["telegram"].pop("pide_ig", None), c2["dueno"].update(telegram=[])))
+        evento("Rubén va a cambiar de bot en Telegram")
     elif ruta == "/api/telegram/enlace":
         c = cambiar(lambda c2: c2.update(codigo_pareo=nuevo_codigo(), codigo_creado=time.time()))
         return {"link": "https://t.me/%s?start=%s" % (c["telegram"]["bot"], c["codigo_pareo"]), "codigo": c["codigo_pareo"][len("TALLER-"):]}
@@ -3778,10 +3825,10 @@ def accion(ruta, d):
             raise ValueError("No conozco esa IA")
         cambiar(lambda c2: c2.update(agente=d["id"]))
         evento("Rubén trabaja con %s" % next(x["nombre"] for x in IAS if x["id"] == d["id"]))
-    elif ruta == "/api/ia/conectar":  # el logo: instalar + entrar + elegir, de un clic
+    elif ruta == "/api/ia/conectar":  # el logo (entrar=False: revisa e instala) y «Conectar con …» (entrar)
         if d.get("id") not in IA_ENTRAR:
             raise ValueError("Esa IA todavía no se puede conectar")
-        conectar_ia(d["id"])
+        conectar_ia(d["id"], d.get("entrar", True) is not False)
     elif ruta in ("/api/ia/instalar", "/api/ia/entrar"):
         if d.get("id") not in IA_INSTALAR:
             raise ValueError("No conozco esa IA")
