@@ -123,6 +123,18 @@
   }, es: { copiado: "copiado", codigo: "Tu código ya va adentro (sirve una vez). Abre la Terminal de tu Mac y pega esto:",
     libres: (d, c) => `${d} de ${c} cupos libres este mes`, lleno: "este mes ya está lleno", otro: "English" } };
   document.querySelectorAll("[data-t]").forEach((e) => (T.es[e.dataset.t] = e.innerHTML));
+  // On Windows the line is PowerShell's (install.ps1, via taller.ps1); a friend who opens this page there gets it without asking.
+  const WIN = /Windows/i.test(navigator.userAgent + " " + (navigator.userAgentData?.platform || ""));
+  Object.assign(T.es, { introWin: "Abre PowerShell (tecla Windows, escribe «powershell», Enter) y pega esto:",
+    fino1Win: "Necesitas tu propia cuenta de Claude o ChatGPT (esa la pagas tú). Después le hablas a Rubén por Telegram.",
+    codigoWin: "Tu código ya va adentro (sirve una vez). Abre PowerShell (tecla Windows, escribe «powershell», Enter) y pega esto:" });
+  Object.assign(T.en, { introWin: "Open PowerShell (Windows key, type “powershell”, Enter) and paste this:",
+    fino1Win: "You need your own Claude or ChatGPT account (you pay for that one). Then you talk to Rubén on Telegram.",
+    codigoWin: "Your code is already in it (it works once). Open PowerShell (Windows key, type “powershell”, Enter) and paste this:" });
+  if (WIN) {
+    $("intro").dataset.t = "introWin"; document.querySelector('[data-t="fino1"]').dataset.t = "fino1Win";
+    $("cmd").textContent = "irm https://turuben.cl/taller.ps1 | iex";
+  }
   let idioma = "es", cupos = null, conCodigo = false;
   try { if (localStorage.getItem("idioma") === "en" || new URLSearchParams(location.search).get("lang") === "en") idioma = "en"; } catch {}
   const t = (k) => T[idioma][k];
@@ -130,7 +142,7 @@
     document.documentElement.lang = idioma;
     document.querySelectorAll("[data-t]").forEach((e) => (e.innerHTML = t(e.dataset.t)));
     $("idioma").textContent = t("otro"); $("idioma").lang = idioma === "es" ? "en" : "es";
-    if (conCodigo) $("intro").textContent = t("codigo");
+    if (conCodigo) $("intro").textContent = t(WIN ? "codigoWin" : "codigo");
     if (cupos) $("libres").textContent = cupos.disponibles > 0 ? t("libres")(cupos.disponibles, cupos.cupos) : t("lleno");
   }
   $("idioma").addEventListener("click", () => {
@@ -163,7 +175,9 @@
   const FUERA = /[^ABCDEFGHJKLMNPQRSTUVWXYZ23456789]/g;
   const c = (new URLSearchParams(location.search).get("c") || "").toUpperCase().replace(FUERA, "").slice(0, 8);
   if (c.length === 8) {
-    $("cmd").textContent += " -s " + c.slice(0, 4) + "-" + c.slice(4);
+    const k = c.slice(0, 4) + "-" + c.slice(4);
+    if (WIN) $("cmd").textContent = "$env:TALLER_CODIGO='" + k + "'; " + $("cmd").textContent;
+    else $("cmd").textContent += " -s " + k;
     conCodigo = true;
     abrir("gratis");
   }
