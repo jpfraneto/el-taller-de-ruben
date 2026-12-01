@@ -10,7 +10,7 @@ that is direct and aware of the circumstances on which it is running. YOU NEED A
 2. **El maestro del negocio**: un markdown con el nombre del negocio en mayúsculas (`UMBRAL_SUR.md`), escrito con JP. Es
    la fuente de lo que es el negocio. Llega con el código de instalación (JP lo sube a su espacio) o, en un ensayo, con
    `TALLER_MAESTRO=<archivo>` en la línea. Queda en la raíz de la carpeta del negocio.
-3. **El computador**: Mac, Linux o, más adelante, Windows. Rubén mira dónde está antes de armar nada.
+3. **El computador**: Mac, Linux o Windows. Rubén mira dónde está antes de armar nada.
 
 ## Lo fijo y lo que se adapta
 **Fijo** (es código de El Taller, firmado, igual en todos los computadores; la IA no lo improvisa ni lo cambia sin el PIN
@@ -22,9 +22,10 @@ caja, cómo no se duerme, con qué se cortan y codifican los videos, cómo se re
 
 | Pieza | Mac | Linux (VPS) | Windows |
 |---|---|---|---|
-| Arranca solo | launchd | systemd | pendiente |
-| La caja | sandbox-exec | bubblewrap | pendiente |
-| No se duerme | caffeinate + `pmset` | (es servidor) | pendiente |
+| Arranca solo | launchd | systemd | HKCU\…\Run + el vigilante (`taller.py --vigilar`) |
+| La caja | sandbox-exec | bubblewrap | pendiente (sin caja: solo el dueño manda y la guardia frena) |
+| No se duerme | caffeinate + `pmset` | (es servidor) | SetThreadExecutionState (la tapa cerrada sí lo duerme) |
+| Audios a texto | whisper-cli + ffmpeg (reels) | pendiente | los baja El Taller solo (`~/ElTaller/.oido`) |
 | Video | h264_videotoolbox | libx264 | pendiente |
 | Recortar personas | Apple Vision | pendiente (rembg / mediapipe) | pendiente |
 

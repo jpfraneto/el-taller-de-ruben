@@ -27,6 +27,7 @@ REGLAS = [
     (r"\b(vercel|netlify)\b[^|;&]*\b(deploy|--prod)\b", "publicar en internet"),
     (r"\b(publish_ig|review_publish)\.py\b|\bepisode\.py\b[^|;&]*\bpublish\b", "publicar en Instagram"),
     (r"\brm\s+(-\w*r\w*f|-\w*f\w*r|-r\s+-f|-f\s+-r)\b|\bfind\b[^|;&]*\s-delete\b", "borrar archivos de a muchos"),
+    (r"\b(Remove-Item|ri|rd|rmdir|del|erase)\b[^|;&]*\s[-/](Recurse|r\b|s\b)", "borrar archivos de a muchos"),  # Windows
     (r"(graph\.facebook\.com|graph\.instagram\.com)[^|;&]*(-X\s*(POST|DELETE)|--data|\s-d\s|\s-F\s|--form)"
      r"|(-X\s*(POST|DELETE)|--data|\s-d\s|\s-F\s|--form)[^|;&]*(graph\.facebook\.com|graph\.instagram\.com)", "escribirle a otros o pautar en Meta"),
     (r"api\.mercadopago\.com|api\.mercadolibre\.com", "mover plata"),
@@ -52,7 +53,7 @@ def main():
     except ValueError:
         return 0
     grok = "toolName" in d  # Grok Build habla el mismo protocolo, en camelCase, y frena con un "deny" por stdout
-    if (d.get("toolName") if grok else d.get("tool_name")) not in ("Bash", "run_terminal_command") \
+    if (d.get("toolName") if grok else d.get("tool_name")) not in ("Bash", "PowerShell", "run_terminal_command") \
             or os.environ.get("ELTALLER_CONFIRMADO") == "1":
         return 0
     razon = necesita_si((d.get("toolInput" if grok else "tool_input") or {}).get("command", ""))

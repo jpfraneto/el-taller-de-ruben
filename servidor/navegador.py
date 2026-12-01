@@ -41,9 +41,12 @@ BASE = os.environ.get("TALLER_HOME") or os.path.dirname(AQUI)
 CASA = os.path.join(BASE, ".navegador")
 PROPIO = os.path.join(CASA, "descargado")  # el que baja El Taller si el computador no tiene ninguno (su perfil: "propio")
 _app = lambda n, b: ["/Applications/%s.app/Contents/MacOS/%s" % (n, b), os.path.expanduser("~/Applications/%s.app/Contents/MacOS/%s" % (n, b))]  # noqa: E731
-NAVEGADORES = [("chrome", _app("Google Chrome", "Google Chrome") + ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"]),
-               ("brave", _app("Brave Browser", "Brave Browser") + ["/usr/bin/brave-browser", "/usr/bin/brave", "/snap/bin/brave"]),
-               ("edge", _app("Microsoft Edge", "Microsoft Edge") + ["/usr/bin/microsoft-edge"]),
+_win = lambda r: [os.path.join(os.environ[v], r) for v in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA") if os.environ.get(v)]  # noqa: E731
+NAVEGADORES = [("chrome", _app("Google Chrome", "Google Chrome") + ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"]
+                + _win(r"Google\Chrome\Application\chrome.exe")),
+               ("brave", _app("Brave Browser", "Brave Browser") + ["/usr/bin/brave-browser", "/usr/bin/brave", "/snap/bin/brave"]
+                + _win(r"BraveSoftware\Brave-Browser\Application\brave.exe")),
+               ("edge", _app("Microsoft Edge", "Microsoft Edge") + ["/usr/bin/microsoft-edge"] + _win(r"Microsoft\Edge\Application\msedge.exe")),
                ("chromium", _app("Chromium", "Chromium") + ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium"])]
 CFT = "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json"
 
@@ -51,8 +54,9 @@ CFT = "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-ver
 def propio():
     """El binario del navegador que bajó El Taller, o ''."""
     for d, _, archivos in os.walk(PROPIO):
-        if "chrome-headless-shell" in archivos:
-            return os.path.join(d, "chrome-headless-shell")
+        for b in ("chrome-headless-shell", "chrome-headless-shell.exe"):
+            if b in archivos:
+                return os.path.join(d, b)
     return ""
 
 
@@ -71,8 +75,9 @@ def navegador():
 
 def bajar():
     """Chrome for Testing sin ventana (chrome-headless-shell), para este computador, en ~/ElTaller/.navegador/descargado."""
-    arq = os.uname().machine
-    plat = {"Darwin": "mac-arm64" if arq == "arm64" else "mac-x64", "Linux": "linux64"}.get(os.uname().sysname)
+    import platform
+    arq = platform.machine()
+    plat = {"Darwin": "mac-arm64" if arq == "arm64" else "mac-x64", "Linux": "linux64", "Windows": "win64"}.get(platform.system())
     if not plat:
         raise SystemExit("No tengo navegador para este computador.")
     print("Bajando mi navegador (una sola vez, ~90 MB)…", file=sys.stderr, flush=True)
@@ -120,7 +125,7 @@ def abrir(ver=False):
     if p:
         return p
     nombre, b = navegador()
-    if ver and b.endswith("chrome-headless-shell"):
+    if ver and b.endswith(("chrome-headless-shell", "chrome-headless-shell.exe")):
         raise SystemExit("En este computador mi navegador no tiene ventana.")
     perfil = os.path.join(CASA, nombre)
     os.makedirs(perfil, exist_ok=True)
@@ -132,8 +137,9 @@ def abrir(ver=False):
            "--no-first-run", "--no-default-browser-check", "--disable-crash-reporter", "--window-size=1280,1600"]
     if not ver:
         cmd.append("--headless=new")
-    with open(os.devnull, "wb") as nada:
-        subprocess.Popen(cmd + ["about:blank"], stdin=subprocess.DEVNULL, stdout=nada, stderr=nada, start_new_session=True)
+    with open(os.devnull, "wb") as nada:  # (Windows: suelto de Rubén, que el navegador siga vivo entre un comando y otro)
+        subprocess.Popen(cmd + ["about:blank"], stdin=subprocess.DEVNULL, stdout=nada, stderr=nada, start_new_session=True,
+                         **({"creationflags": 0x00000008 | 0x00000200} if sys.platform == "win32" else {}))
     for _ in range(60):
         time.sleep(0.5)
         p = puerto()

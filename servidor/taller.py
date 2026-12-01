@@ -48,9 +48,45 @@ VERSION = "0.15.0"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
+WIN = sys.platform == "win32"
 PRIV = os.environ.get("TALLER_PRIV") or (
     os.path.join(HOME, "Library", "Application Support", "ElTaller") if sys.platform == "darwin"
+    else os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local"), "ElTaller") if WIN
     else os.path.join(HOME, ".config", "eltaller"))
+GIT_WIN = os.path.join(BASE, ".git-win")  # Windows: el Git portátil que deja install.ps1 (Claude Code necesita su bash)
+
+if WIN:  # Windows (2026-12-01, el computador de Mati). Lo que en Mac viene solo:
+    class _SinVentana(subprocess.Popen):  # cada programa que corre Rubén (git, claude…) abría una ventana negra
+        def __init__(self, *a, **k):
+            k.setdefault("creationflags", 0x08000000)  # CREATE_NO_WINDOW
+            super().__init__(*a, **k)
+    subprocess.Popen = _SinVentana
+    # Claude Code busca el bash de Git en Archivos de programa o junto al git del PATH: si el computador no tenía Git, el portátil
+    if not shutil.which("git") and os.path.exists(os.path.join(GIT_WIN, "bin", "bash.exe")):
+        os.environ.setdefault("CLAUDE_CODE_GIT_BASH_PATH", os.path.join(GIT_WIN, "bin", "bash.exe"))
+    # sus programas: los de su casa (~/.local/bin: ahí instala Claude y no lo suma al PATH), Grok y el Git portátil
+    os.environ["PATH"] = os.pathsep.join([os.path.join(HOME, ".local", "bin"), os.path.join(HOME, ".grok", "bin"),
+                                          os.path.join(GIT_WIN, "cmd"), os.environ.get("PATH", "")])
+    # Rubén trabaja con bash, como en Mac: la guardia y lo que dice maestro.md son de bash (Claude Code, con Git, también
+    # traería su herramienta de PowerShell)
+    os.environ.setdefault("CLAUDE_CODE_USE_POWERSHELL_TOOL", "0")
+    os.environ.setdefault("PYTHONUTF8", "1")  # guardia.py, correo.py y navegador.py hablan UTF-8 (no la página de códigos)
+    # En Windows, SO_REUSEADDR deja a dos programas escuchar el mismo puerto: el panel lo quiere para él solo
+    ThreadingHTTPServer.allow_reuse_address = False
+
+
+def cita(ruta):
+    """Una ruta (o un argumento) para un comando de shell: el de Mac y Linux, o el bash de Git en Windows (con / y entre
+    comillas dobles, que también entiende cmd)."""
+    if WIN:
+        return '"%s"' % str(ruta).replace("\\", "/").replace('"', '\\"')
+    return shlex.quote(str(ruta))
+
+
+def py_cmd(*partes):
+    """Este Python corriendo un archivo, como línea de shell (para los hooks y para lo que se le dice a Rubén)."""
+    return " ".join([cita(sys.executable or ("python" if WIN else "/usr/bin/python3"))] + (["-X", "utf8"] if WIN else [])
+                    + [cita(x) for x in partes])
 PUERTOS = os.path.join(PRIV, "puertos.json")  # si el 4747/4748 los usaba otro programa, --arranque eligió otros y los anotó aquí
 
 
@@ -814,14 +850,14 @@ def anotar_cliente(c, canal, de, quien, texto):
 
 # ───────────────────────── Claude en la carpeta ─────────────────────────
 def claude_bin():
-    for p in (os.environ.get("TALLER_CLAUDE"), shutil.which("claude"), os.path.join(HOME, ".local", "bin", "claude")):
+    for p in (os.environ.get("TALLER_CLAUDE"), shutil.which("claude"), os.path.join(HOME, ".local", "bin", "claude" + (".exe" if WIN else ""))):
         if p and os.path.exists(p):
             return p
     return ""
 
 
 def codex_bin():
-    for p in (os.environ.get("TALLER_CODEX"), shutil.which("codex"), os.path.join(HOME, ".local", "bin", "codex")):
+    for p in (os.environ.get("TALLER_CODEX"), shutil.which("codex"), os.path.join(HOME, ".local", "bin", "codex" + (".exe" if WIN else ""))):
         if p and os.path.exists(p):
             return p
     return ""
@@ -831,7 +867,7 @@ CODEX_HOME = os.environ.get("CODEX_HOME") or os.path.join(HOME, ".codex")
 
 
 def grok_bin():
-    for p in (os.environ.get("TALLER_GROK"), shutil.which("grok"), os.path.join(HOME, ".grok", "bin", "grok")):
+    for p in (os.environ.get("TALLER_GROK"), shutil.which("grok"), os.path.join(HOME, ".grok", "bin", "grok" + (".exe" if WIN else ""))):
         if p and os.path.exists(p):
             return p
     return ""
@@ -1042,17 +1078,28 @@ def cortar_ia(por_dueno=False):
     if not p or p.poll() is not None:
         return False
     _proceso["parado"] = por_dueno
+    matar(p)
+    return True
+
+
+def matar(p, suave=False):
+    """Corta un proceso con todo lo que abrió: su grupo (Mac, Linux) o su árbol (Windows, que no tiene grupos ni señales)."""
+    if WIN:
+        subprocess.run(["taskkill", "/T", "/PID", str(p.pid)] if suave else ["taskkill", "/F", "/T", "/PID", str(p.pid)],
+                       capture_output=True)
+        return
     for sig in (signal.SIGTERM, signal.SIGKILL):
         try:
             os.killpg(p.pid, sig)
         except OSError:
             pass
+        if suave:  # (el login de una IA que el dueño cambió por otra: se le avisa y listo)
+            return
         try:
             p.wait(5)
             break
         except subprocess.TimeoutExpired:
             continue
-    return True
 
 
 def anotar_uso(j, canal):
@@ -1066,7 +1113,7 @@ def anotar_uso(j, canal):
         pass
 
 
-def correr_claude(c, base, cwd, sid, guardar_sid, canal="dueno", env_extra=None, abre=False):
+def correr_claude(c, base, cwd, sid, guardar_sid, canal="dueno", env_extra=None, abre=False, entrada=None):
     """Corre claude -p (en la caja si está activa), retoma la sesión si hay; si no se puede, empieza otra."""
     for intento in (0, 1):
         s_ = sid if intento == 0 else ""
@@ -1078,7 +1125,7 @@ def correr_claude(c, base, cwd, sid, guardar_sid, canal="dueno", env_extra=None,
         env["DISABLE_AUTOUPDATER"] = "1"  # su programa no se cambia desde la caja (lo corre El Taller fuera de ella)
         env.update(env_extra or {})
         try:
-            r = correr_ia(cmd, cwd, env)
+            r = correr_ia(cmd, cwd, env, entrada)
         except subprocess.TimeoutExpired:
             return "Me quedé pensando demasiado y se me cortó. ¿Me lo dices de nuevo, más corto?"
         try:
@@ -1120,12 +1167,9 @@ def contexto_claude(cwd, sid, j):
 def ajustes_guardia(correo=""):
     """Claude Code: antes de cada comando, guardia.py revisa si es de los que necesitan el sí del dueño. Después de cada
     paso, correo.py le pasa a Ruben lo que el dueño escribió mientras trabajaba."""
-    py = shlex.quote(sys.executable or "/usr/bin/python3")
-    cmd = "%s %s" % (py, shlex.quote(os.path.join(AQUI, "guardia.py")))
-    h = {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": cmd}]}]}
+    h = {"PreToolUse": [{"matcher": "Bash|PowerShell", "hooks": [{"type": "command", "command": py_cmd(os.path.join(AQUI, "guardia.py"))}]}]}
     if correo and os.path.exists(os.path.join(AQUI, "correo.py")):
-        h["PostToolUse"] = [{"matcher": "*", "hooks": [{"type": "command", "command": "%s %s hook %s" % (
-            py, shlex.quote(os.path.join(AQUI, "correo.py")), shlex.quote(correo))}]}]
+        h["PostToolUse"] = [{"matcher": "*", "hooks": [{"type": "command", "command": py_cmd(os.path.join(AQUI, "correo.py"), "hook", correo)}]}]
     return {"hooks": h}
 
 
@@ -1136,7 +1180,10 @@ def carpeta_correo(c):
 
 def agente_claude(c, p):
     """El adaptador de Claude Code. Lo de Claude vive aquí; el resto del servidor habla en "pedidos"."""
-    base = [claude_bin(), "-p", p["prompt"], "--output-format", "json", "--strict-mcp-config", "--append-system-prompt", p["sistema"]]
+    if WIN:  # en Windows una línea de comandos no pasa de 32 mil letras: el pedido va por stdin y el sistema en un archivo
+        base = [claude_bin(), "-p", "--output-format", "json", "--strict-mcp-config", "--append-system-prompt-file", archivo_sistema(p["sistema"])]
+    else:
+        base = [claude_bin(), "-p", p["prompt"], "--output-format", "json", "--strict-mcp-config", "--append-system-prompt", p["sistema"]]
     if p.get("herramientas"):
         base += ["--dangerously-skip-permissions", "--settings", json.dumps(ajustes_guardia(p.get("correo") or ""))]
         for d in p.get("dirs") or []:
@@ -1144,7 +1191,26 @@ def agente_claude(c, p):
     else:
         base += ["--tools", ""]
     return correr_claude(c, base, p["cwd"], p.get("sesion"), p["guardar_sesion"], p.get("canal", "dueno"),
-                         {"ELTALLER_CONFIRMADO": "1"} if p.get("confirmado") else None, abre=bool(p.get("abre_sistema")))
+                         {"ELTALLER_CONFIRMADO": "1"} if p.get("confirmado") else None, abre=bool(p.get("abre_sistema")),
+                         entrada=p["prompt"] if WIN else None)
+
+
+def archivo_sistema(texto):
+    """El sistema de Rubén en un archivo de la carpeta privada (uno por contenido: dos IAs a la vez no se pisan)."""
+    d = os.path.join(PRIV, "sistema")
+    os.makedirs(d, exist_ok=True)
+    ruta = os.path.join(d, hashlib.sha256(texto.encode("utf-8")).hexdigest()[:16] + ".md")
+    if not os.path.exists(ruta):
+        viejos = sorted((os.path.join(d, x) for x in os.listdir(d)), key=os.path.getmtime)[:-20]
+        for v in viejos:  # los de hace mucho (el maestro cambia con cada versión)
+            try:
+                os.remove(v)
+            except OSError:
+                pass
+        with open(ruta + ".tmp", "w", encoding="utf-8", newline="\n") as f:
+            f.write(texto)
+        os.replace(ruta + ".tmp", ruta)
+    return ruta
 
 
 def preparar_codex(cwd):
@@ -1153,7 +1219,7 @@ def preparar_codex(cwd):
     (Codex lee AGENTS.md; las instrucciones del negocio son las mismas para cualquier IA). Codex habla el mismo protocolo de
     hooks que Claude Code (PreToolUse, Bash, salir con 2): guardia.py sirve tal cual (probado 2026-11-23, codex 0.171)."""
     cwd = os.path.realpath(cwd)
-    cmd = "%s %s" % (shlex.quote(sys.executable or "/usr/bin/python3"), shlex.quote(os.path.join(AQUI, "guardia.py")))
+    cmd = py_cmd(os.path.join(AQUI, "guardia.py"))
     hooks = json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": cmd}]}]}}, indent=2) + "\n"
     p = os.path.join(cwd, ".codex", "hooks.json")
     try:
@@ -1247,8 +1313,7 @@ def preparar_grok():
     """Fuera de la caja: la guardia como hook global de Grok Build (~/.grok/hooks: los de la carpeta necesitan que alguien
     confíe en ella a mano). Solo frena cuando la corre Rubén (ELTALLER_RUBEN=1): el Grok propio del dueño no cambia.
     Grok lee CLAUDE.md y .claude/skills tal cual: las instrucciones del negocio son las mismas."""
-    py = shlex.quote(sys.executable or "/usr/bin/python3")
-    cmd = '[ "$ELTALLER_RUBEN" = 1 ] || exit 0; exec %s %s' % (py, shlex.quote(os.path.join(AQUI, "guardia.py")))
+    cmd = '[ "$ELTALLER_RUBEN" = 1 ] || exit 0; exec %s' % py_cmd(os.path.join(AQUI, "guardia.py"))
     hooks = json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": cmd, "timeout": 10}]}]}}, indent=2) + "\n"
     p = os.path.join(GROK_HOME, "hooks", "eltaller-guardia.json")
     try:
@@ -1356,20 +1421,23 @@ def pensar(c, mensaje, confirmado=False, abre=False, tramo=None):
             maestro += "\nLa carpeta del sistema (el código de El Taller): %s. %s\n" % (sis, (
                 "En este turno el dueño la abrió con su PIN: puedes cambiarla." if abre else
                 "La puedes leer; cambiarla necesita su PIN (ver «Cuando quiere cambiar cómo funciona el sistema»)."))
-        py, cor = shlex.quote(sys.executable or "python3"), carpeta_correo(c)
+        cor = carpeta_correo(c)
+        if WIN:
+            maestro += ("\n## Este computador\nEs un Windows. Tus comandos corren en el bash de Git (rutas con /, como "
+                        "C:/Users/…); Python es `%s`.\n") % py_cmd()
         if cor and os.path.exists(os.path.join(AQUI, "correo.py")):
             maestro += ("\n## Mientras trabajas\nLo que el dueño escribe mientras trabajas te llega solo, como nota de El Taller "
-                        "(si no, míralo con `%s %s leer %s`). Para decirle algo antes de terminar (cómo vas, o preguntarle si "
-                        "para o sigue cuando su mensaje nuevo cambia lo que estás haciendo): `%s %s decir %s \"<texto>\"`. "
-                        "Parar lo decide él, nunca tú.\n") % (py, shlex.quote(os.path.join(AQUI, "correo.py")), shlex.quote(cor),
-                                                              py, shlex.quote(os.path.join(AQUI, "correo.py")), shlex.quote(cor))
+                        "(si no, míralo con `%s`). Para decirle algo antes de terminar (cómo vas, o preguntarle si "
+                        "para o sigue cuando su mensaje nuevo cambia lo que estás haciendo): `%s \"<texto>\"`. "
+                        "Parar lo decide él, nunca tú.\n") % (py_cmd(os.path.join(AQUI, "correo.py"), "leer", cor),
+                                                              py_cmd(os.path.join(AQUI, "correo.py"), "decir", cor))
         if os.path.exists(os.path.join(AQUI, "navegador.py")):
             maestro += ("\n## Tu navegador\nTienes tu propio navegador, sin ventana y con tu perfil (nunca el del dueño): "
-                        "`%s %s ir <url>`, después `texto`, `foto <archivo.png>` o `js <expresión>` (y `cerrar`). La primera "
+                        "`%s ir <url>`, después `texto`, `foto <archivo.png>` o `js <expresión>` (y `cerrar`). La primera "
                         "vez puede tardar un par de minutos (si el computador no tiene uno, lo baja). El dueño no tiene que "
                         "saber que existe: nunca le pidas que abra, instale o entre a algo en un navegador. Si una página te "
                         "pide entrar a una cuenta y no puedes ver lo que necesitas, pídele por el chat lo que te falta (unas "
-                        "capturas desde su teléfono, un link, el dato), nunca una contraseña.\n") % (py, shlex.quote(os.path.join(AQUI, "navegador.py")))
+                        "capturas desde su teléfono, un link, el dato), nunca una contraseña.\n") % py_cmd(os.path.join(AQUI, "navegador.py"))
         s = sitio(c)
         if s.get("borrador"):
             maestro += ("\n## Su página (la sirve este computador)\n"
@@ -1597,19 +1665,99 @@ def bajar_media(c, media):
 
 
 WHISPER_MODELO = os.path.join(HOME, "models", "whisper", "ggml-large-v3-turbo.bin")  # lo deja os/reels/instalar.sh
+# Windows no tiene el instalador de los reels: su oído lo baja El Taller solo, la primera vez, en ~/ElTaller/.oido. Cada pieza
+# con su sha256: whisper.cpp (ggml-org, b5907), ffmpeg (el de imageio-ffmpeg 0.8.2, en PyPI) y un modelo según el procesador
+# (sin la GPU del Mac, el turbo tarda 77 s en un audio de 4 s con 2 núcleos; el small 17 s y entiende casi igual).
+OIDO = os.path.join(BASE, ".oido")
+OIDO_PIEZAS = {
+    "x64": [("whisper", "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip",
+             "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b"),
+            ("ffmpeg", "https://files.pythonhosted.org/packages/d9/07/73b19acba7237928a8199c5526d9370b842bf51db457c4cbe835d7d2b9cd/"
+             "imageio_ffmpeg-0.8.2-py3-none-win_amd64.whl", "c5d528e1daa9c17c71d7a600c31e1a0983ca739a20dd014159b2b7431b0b1ea7")],
+    "arm64": [("whisper", "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-win-cpu-arm64.zip",
+               "4e522946827dcbc517d3cd7ee8d6cfe760e8143076924ac8513622694aa3ccfd"),
+              ("ffmpeg", "https://files.pythonhosted.org/packages/7f/d3/577da0f5ad1f7baec1e7c2052bf6a837de4799b634754a36374348da0184/"
+               "imageio_ffmpeg-0.8.2-py3-none-win_arm64.whl", "bfff5584740caa1e84375f53d3e7dc2dd12051d5c56e3bc3611c76c6e2300c76")],
+}
+OIDO_MODELO = ("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
+               "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2")  # 574 MB: con 8 núcleos o más
+OIDO_MODELO_CHICO = ("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
+                     "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb")  # 190 MB
+
+
+def oido():
+    """(whisper-cli, ffmpeg, modelo) si este computador puede pasar audios a texto; si no, None."""
+    if WIN:
+        piezas = (os.path.join(OIDO, "whisper", "whisper-cli.exe"), os.path.join(OIDO, "ffmpeg.exe"), os.path.join(OIDO, "modelo.bin"))
+        return piezas if all(os.path.exists(x) for x in piezas) else None
+    whisper, ffmpeg = shutil.which("whisper-cli"), shutil.which("ffmpeg")
+    return (whisper, ffmpeg, WHISPER_MODELO) if whisper and ffmpeg and os.path.exists(WHISPER_MODELO) else None
+
+
+def _bajar_verificado(url, destino, sha):
+    h = hashlib.sha256()
+    with urllib.request.urlopen(url, timeout=60) as r, open(destino + ".parte", "wb") as f:
+        while True:
+            b = r.read(1 << 20)
+            if not b:
+                break
+            h.update(b)
+            f.write(b)
+    if h.hexdigest() != sha:
+        os.remove(destino + ".parte")
+        raise RuntimeError("la descarga de %s llegó dañada" % url.rsplit("/", 1)[-1])
+    os.replace(destino + ".parte", destino)
+
+
+def preparar_oido():
+    """Windows: baja (una vez) lo que pasa los audios del dueño a texto. Si se corta, lo intenta de nuevo en una hora."""
+    import platform
+    import zipfile
+    while WIN and not oido():
+        try:
+            arq = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
+            os.makedirs(OIDO, exist_ok=True)
+            for nombre, url, sha in OIDO_PIEZAS[arq]:
+                listo = os.path.join(OIDO, "whisper", "whisper-cli.exe") if nombre == "whisper" else os.path.join(OIDO, "ffmpeg.exe")
+                if os.path.exists(listo):
+                    continue
+                zp = os.path.join(OIDO, nombre + ".zip")
+                _bajar_verificado(url, zp, sha)
+                with zipfile.ZipFile(zp) as z:
+                    if nombre == "whisper":  # Release/whisper-cli.exe y sus dll
+                        for m in z.namelist():
+                            if m.startswith("Release/") and not m.endswith("/") and ".." not in m:
+                                os.makedirs(os.path.join(OIDO, "whisper"), exist_ok=True)
+                                with z.open(m) as a, open(os.path.join(OIDO, "whisper", m.split("/")[-1]), "wb") as b:
+                                    shutil.copyfileobj(a, b)
+                    else:  # imageio_ffmpeg/binaries/ffmpeg-win-….exe
+                        m = next(x for x in z.namelist() if re.match(r"imageio_ffmpeg/binaries/ffmpeg-.*\.exe$", x))
+                        with z.open(m) as a, open(listo + ".parte", "wb") as b:
+                            shutil.copyfileobj(a, b)
+                        os.replace(listo + ".parte", listo)
+                os.remove(zp)
+            if not os.path.exists(os.path.join(OIDO, "modelo.bin")):
+                url, sha = OIDO_MODELO if (os.cpu_count() or 2) >= 8 else OIDO_MODELO_CHICO
+                _bajar_verificado(url, os.path.join(OIDO, "modelo.bin"), sha)
+            evento("Ya entiendo tus audios: los paso a texto en este computador")
+        except Exception as e:  # noqa: BLE001
+            evento("Todavía no puedo pasar audios a texto (%s): lo intento de nuevo en una hora" % e, "aviso")
+            time.sleep(3600)
 
 
 def transcribir(ruta):
     """Un audio del dueño a texto, fuera de la caja (whisper-cli + ffmpeg, en este computador). "" si no se pudo:
     falta el transcriptor o el audio no trae voz. (2026-11-20: desde la caja Ruben no llegaba al modelo.)"""
-    whisper, ffmpeg = shutil.which("whisper-cli"), shutil.which("ffmpeg")
-    if not (whisper and ffmpeg and os.path.exists(WHISPER_MODELO)):
+    piezas = oido()
+    if not piezas:
         return ""
+    whisper, ffmpeg, modelo = piezas
     wav = ruta + ".wav"
     try:
         subprocess.run([ffmpeg, "-nostdin", "-loglevel", "error", "-y", "-i", ruta, "-ar", "16000", "-ac", "1", wav],
                        check=True, capture_output=True, timeout=120)
-        r = subprocess.run([whisper, "-m", WHISPER_MODELO, "-l", "es", "-nt", "-np", "-f", wav],
+        r = subprocess.run([whisper, "-m", modelo, "-l", "es", "-nt", "-np", "-f", wav]
+                           + (["-t", str(min(8, os.cpu_count() or 4))] if WIN else []),  # (por defecto usa 4 núcleos)
                            capture_output=True, text=True, timeout=600)
         return re.sub(r"\s+", " ", r.stdout).strip() if r.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
@@ -2152,6 +2300,8 @@ def chk_claude():
 def chk_aislamiento():
     c = cargar()
     if not aislado(c):
+        if WIN:
+            return False, "En Windows todavía no hay caja: solo te obedece a ti, y lo delicado espera tu sí"
         return False, "Sin caja: Claude podría leer los secretos de este computador"
     prueba = os.path.join(PRIV, ".prueba-caja")
     with open(prueba, "w") as f:
@@ -2169,8 +2319,11 @@ def chk_arranque():
         r = subprocess.run(["systemctl", "is-active", "eltaller"], capture_output=True, text=True)
         return (r.stdout.strip() == "active"), ("Arranca solo al prender el servidor y se levanta si se cae"
                                                 if r.stdout.strip() == "active" else "No está como servicio (systemd)")
+    if WIN:
+        ok = bool(arranque_windows_registrado())
+        return ok, "Arranca solo al prender y se levanta si se cae" if ok else "No arranca solo al prender el computador"
     if sys.platform != "darwin":
-        return False, "Arranque automático: por ahora solo en Mac y Linux"
+        return False, "Arranque automático: por ahora solo en Mac, Linux y Windows"
     if not os.path.exists(PLIST):
         return False, "No arranca solo al prender el computador"
     r = subprocess.run(["launchctl", "print", "gui/%d/%s" % (os.getuid(), LABEL)], capture_output=True, text=True)
@@ -2444,6 +2597,9 @@ def cuidar_hijos():
         c = cargar()
         if sys.platform == "darwin" and not _vivo("caffeinate") and shutil.which("caffeinate"):
             _hijos["caffeinate"] = subprocess.Popen(["caffeinate", "-i", "-s", "-w", str(os.getpid())])
+        if WIN:  # lo mismo que caffeinate: mientras este hilo viva, Windows no se duerme solo (la pantalla sí se apaga)
+            import ctypes
+            _despierto["win"] = bool(ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001))  # CONTINUOUS | SYSTEM_REQUIRED
         cf = cloudflared_bin()
         if c["tunel"].get("token") and cf and not _vivo("cloudflared"):
             log = open(os.path.join(PRIV, "tunel.log"), "a")
@@ -2460,6 +2616,9 @@ def cuidar_hijos():
 def _vivo(nombre):
     p = _hijos.get(nombre)
     return p is not None and p.poll() is None
+
+
+_despierto = {}  # Windows: si SetThreadExecutionState resultó
 
 
 def instalar_arranque():
@@ -2508,7 +2667,11 @@ def trabajo(nombre, fn):
 
 
 def instalar_claude():
-    r = subprocess.run(["/bin/bash", "-c", "curl -fsSL https://claude.ai/install.sh | bash"], capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL)
+    if WIN:  # el instalador oficial de Windows (deja claude.exe en ~/.local/bin)
+        r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm https://claude.ai/install.ps1 | iex"],
+                           capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL)
+    else:
+        r = subprocess.run(["/bin/bash", "-c", "curl -fsSL https://claude.ai/install.sh | bash"], capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL)
     if not claude_bin():
         raise RuntimeError((r.stderr or r.stdout or "el instalador de Claude no terminó")[-300:])
     evento("Claude instalado")
@@ -2547,11 +2710,22 @@ def instalar_codex():
     """El programa de Codex, un solo archivo de los releases de OpenAI en GitHub, en ~/.local/bin (donde vive Claude)."""
     import tarfile
     import tempfile
-    sistema = "apple-darwin" if sys.platform == "darwin" else "unknown-linux-musl" if sys.platform.startswith("linux") else ""
-    arq = {"arm64": "aarch64", "aarch64": "aarch64", "x86_64": "x86_64", "amd64": "x86_64"}.get(os.uname().machine.lower(), "")
+    import platform
+    sistema = "apple-darwin" if sys.platform == "darwin" else "unknown-linux-musl" if sys.platform.startswith("linux") else \
+        "pc-windows-msvc" if WIN else ""
+    arq = {"arm64": "aarch64", "aarch64": "aarch64", "x86_64": "x86_64", "amd64": "x86_64"}.get(platform.machine().lower(), "")
     if not sistema or not arq:
         raise RuntimeError("Codex todavía no se instala solo en este computador")
     nombre = "codex-%s-%s" % (arq, sistema)
+    if WIN:  # en Windows OpenAI publica el .exe tal cual
+        destino = os.path.join(HOME, ".local", "bin")
+        os.makedirs(destino, exist_ok=True)
+        urllib.request.urlretrieve("https://github.com/openai/codex/releases/latest/download/%s.exe" % nombre, os.path.join(destino, "codex.nuevo"))
+        os.replace(os.path.join(destino, "codex.nuevo"), os.path.join(destino, "codex.exe"))
+        if not codex_bin():
+            raise RuntimeError("Codex no quedó instalado")
+        evento("Codex instalado")
+        return "Codex instalado"
     with tempfile.TemporaryDirectory() as tmp:
         tgz = os.path.join(tmp, "codex.tar.gz")
         urllib.request.urlretrieve("https://github.com/openai/codex/releases/latest/download/%s.tar.gz" % nombre, tgz)
@@ -2618,7 +2792,8 @@ def grok_info():
 
 
 def instalar_grok():
-    r = subprocess.run(["/bin/bash", "-c", "curl -fsSL https://x.ai/cli/install.sh | bash"], capture_output=True, text=True,
+    bash = (os.environ.get("CLAUDE_CODE_GIT_BASH_PATH") or shutil.which("bash") or "bash") if WIN else "/bin/bash"  # Windows: el de Git
+    r = subprocess.run([bash, "-c", "curl -fsSL https://x.ai/cli/install.sh | bash"], capture_output=True, text=True,
                        timeout=900, stdin=subprocess.DEVNULL)
     if not grok_bin():
         raise RuntimeError((r.stderr or r.stdout or "el instalador de Grok no terminó")[-300:])
@@ -2660,10 +2835,7 @@ def conectar_ia(id_):
             return
         pr = viejo.get("proc")
         if pr and pr.poll() is None:
-            try:
-                os.killpg(pr.pid, signal.SIGTERM)
-            except OSError:
-                pass
+            matar(pr, suave=True)
         viejo["estado"] = "cortado"
     _trabajos.pop("entrar", None)
     trabajo("entrar", fn)
@@ -2705,7 +2877,7 @@ PENDIENTE = os.path.join(PRIV, "codigo-pendiente")  # la línea lo deja aquí (c
 
 
 def _nombre_libre(destino, nombre):
-    nombre = re.sub(r"[\\/:]", "-", nombre).lstrip(".")[:140] or "archivo"
+    nombre = re.sub(r'[\\/:*?"<>|]', "-", nombre).lstrip(".").rstrip(". ")[:140] or "archivo"  # (lo que Windows no acepta)
     base, ext = os.path.splitext(nombre)
     p, n = os.path.join(destino, nombre), 2
     while os.path.exists(p):
@@ -3084,6 +3256,8 @@ def actualizar():
 
     def reiniciar():
         time.sleep(1.5)
+        if WIN:  # en Windows execv deja dos servidores: el vigilante lo levanta de nuevo, ya actualizado
+            os._exit(0)
         os.execv(sys.executable, [sys.executable, os.path.abspath(__file__)])
     threading.Thread(target=reiniciar, daemon=True).start()
     return "Reiniciando"
@@ -3092,6 +3266,21 @@ def actualizar():
 # ───────────────────────── este computador (para el panel) ─────────────────────────
 def computador():
     out = {}
+    if WIN:
+        import ctypes
+
+        class _Energia(ctypes.Structure):
+            _fields_ = [("ac", ctypes.c_byte), ("bateria", ctypes.c_byte), ("porcentaje", ctypes.c_byte), ("x", ctypes.c_byte),
+                        ("seg", ctypes.c_ulong), ("total", ctypes.c_ulong)]
+        e = _Energia()
+        out["enchufado"] = e.ac == 1 if ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(e)) else None
+        out["despierto"] = bool(_despierto.get("win"))
+        out["inicio_automatico"] = None  # (Windows: entra solo con la sesión del dueño; sin clave, entra al prender)
+        try:
+            out["disco_libre_gb"] = round(shutil.disk_usage(HOME).free / 1e9)
+        except OSError:
+            pass
+        return out
     try:
         b = subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True, timeout=5).stdout
         out["enchufado"] = "AC Power" in b
@@ -3389,7 +3578,7 @@ def panel_datos(c, cl, solo, escuchando):
     elif not (c["dueno"]["whatsapp"] or c["dueno"]["instagram"]):
         falta.append({"id": "dueno", "t": "Háblale a Rubén por Telegram", "d": "Abre @elgalponderubenbot, toca «Compartir mi número» y mándale el código. Así sabe que eres tú." if es_ruben(c)
                       else "Mandas un código desde tu WhatsApp y Rubén sabe que eres tú.", "b": "Ver el código"})
-    if n.get("slug") and not git:
+    if n.get("slug") and not git and sys.platform == "darwin":
         falta.append({"id": "apple", "t": "Activa el historial", "d": "Instala las herramientas de Apple: así todo cambio se puede deshacer. Se abre una ventana, aprietas Instalar.", "b": "Activar"})
     if n.get("slug") and not publico_listo(c):
         falta.append({"id": "publico", "t": "Dile a Rubén qué puede contarle a tus clientes", "d": "Precios, horarios, dónde estás. Sin esto, a tus clientes solo les dice que tú respondes.", "b": "Escribirlo"})
@@ -3634,7 +3823,8 @@ def accion(ruta, d):
         ventas_guardar(c, lista)
         return {"ventas": lista}
     elif ruta == "/api/abrir-usuarios":  # Configuración del Sistema → Usuarios y grupos (inicio automático)
-        subprocess.Popen(["open", "x-apple.systempreferences:com.apple.Users-Groups-Settings.extension"])
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", "x-apple.systempreferences:com.apple.Users-Groups-Settings.extension"])
     elif ruta == "/api/foto":
         foto_instagram(c)
     elif ruta == "/api/dominio":
@@ -3852,7 +4042,8 @@ class Webhook(Base):
 
 def _libre(puerto):
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # como el servidor: un puerto recién soltado cuenta como libre
+    if not WIN:  # (en Windows, con SO_REUSEADDR todo puerto parece libre)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # como el servidor: un puerto recién soltado cuenta como libre
     try:
         s.bind(("127.0.0.1", puerto))
         return True
@@ -3878,6 +4069,8 @@ def elegir_puertos():
 def arranque():
     """--arranque: deja el servidor en launchd (arranca al iniciar sesión, se levanta si se cae) y lo enciende."""
     os.makedirs(PRIV, mode=0o700, exist_ok=True)
+    if WIN:
+        return arranque_windows()
     p = instalar_arranque()
     dominio = "gui/%d" % os.getuid()
     subprocess.run(["launchctl", "bootout", dominio + "/" + LABEL], capture_output=True)
@@ -3891,6 +4084,84 @@ def arranque():
     print("PANEL http://localhost:%d" % PANEL_PORT)  # install.sh lee esta línea para abrir el panel donde quedó
 
 
+# ───────────────────────── Windows: lo que en Mac hace launchd ─────────────────────────
+# Al iniciar sesión, Windows corre el vigilante (HKCU\…\Run: sin permisos de administrador). El vigilante, sin ventana
+# (pythonw), corre el servidor y lo levanta de nuevo si se cae o se actualiza. Uno solo de cada uno: un candado en PRIV.
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+VIGILANTE_PID = os.path.join(PRIV, "vigilante.pid")
+_candados = []
+
+
+def _pythonw():
+    p = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    return p if os.path.exists(p) else sys.executable
+
+
+def arranque_windows_registrado():
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            return winreg.QueryValueEx(k, "ElTaller")[0]
+    except OSError:
+        return ""
+
+
+def _candado(nombre):
+    """Un candado de Windows en PRIV: lo tiene un solo proceso a la vez y se suelta solo si ese proceso muere. None si
+    ya lo tiene otro."""
+    import msvcrt
+    f = open(os.path.join(PRIV, nombre), "a+")
+    try:
+        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError:
+        f.close()
+        return None
+    return f
+
+
+def arranque_windows():
+    import winreg
+    linea = '"%s" -X utf8 "%s" --vigilar' % (_pythonw(), os.path.abspath(__file__))
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+        winreg.SetValueEx(k, "ElTaller", 0, winreg.REG_SZ, linea)
+    try:  # el vigilante de antes (y su servidor, con él)
+        with open(VIGILANTE_PID) as f:
+            viejo = int(f.read().strip() or 0)
+        if viejo:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(viejo)], capture_output=True)
+            time.sleep(2)
+    except (OSError, ValueError):
+        pass
+    elegir_puertos()
+    subprocess.Popen([_pythonw(), "-X", "utf8", os.path.abspath(__file__), "--vigilar"], cwd=HOME, close_fds=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     creationflags=0x00000008 | 0x00000200 | 0x08000000)  # DETACHED | NEW_PROCESS_GROUP | NO_WINDOW
+    print("Arranque automático listo (al iniciar sesión en Windows)")
+    print("PANEL http://localhost:%d" % PANEL_PORT)  # install.ps1 lee esta línea para abrir el panel donde quedó
+
+
+def vigilar():
+    """--vigilar (Windows): corre el servidor y lo levanta de nuevo si se cae. Si ya hay otro vigilante, no hace nada."""
+    os.makedirs(PRIV, exist_ok=True)
+    yo = _candado("vigilante.lock")
+    if not yo:
+        return
+    with open(VIGILANTE_PID, "w") as f:
+        f.write(str(os.getpid()))
+    py = os.path.join(os.path.dirname(sys.executable), "python.exe")
+    if not os.path.exists(py):
+        py = sys.executable
+    seguidas = 0
+    while True:
+        desde = time.time()
+        with open(os.path.join(PRIV, "servidor.log"), "a", encoding="utf-8") as log:
+            p = subprocess.Popen([py, "-X", "utf8", os.path.abspath(__file__)], cwd=HOME, stdin=subprocess.DEVNULL,
+                                 stdout=log, stderr=log)
+            p.wait()
+        seguidas = seguidas + 1 if time.time() - desde < 60 else 0
+        time.sleep(min(300, 3 * 2 ** min(seguidas, 7)))  # si se cae al tiro una y otra vez, espera más cada vez
+
+
 # ───────────────────────── la instalación, por comandos (los usa la IA que instala, o el dueño) ─────────────────────────
 # Ningún comando imprime un secreto. Los que piden uno lo leen del teclado sin mostrarlo (getpass): así no pasa por la IA.
 PASARELA_SRC = os.path.join(AQUI, "pasarela", "index.js")
@@ -3901,7 +4172,29 @@ def _wrangler():
     """wrangler del computador; si no hay, el de npx; si no hay Node, baja Node oficial (nodejs.org, sha256 verificado)."""
     if shutil.which("wrangler"):
         return [shutil.which("wrangler")]
-    npx = shutil.which("npx") or (os.path.join(NODE_DIR, "bin", "npx") if os.path.exists(os.path.join(NODE_DIR, "bin", "npx")) else "")
+    npx_propio = os.path.join(NODE_DIR, "npx.cmd") if WIN else os.path.join(NODE_DIR, "bin", "npx")
+    npx = shutil.which("npx") or (npx_propio if os.path.exists(npx_propio) else "")
+    if not npx and WIN:
+        import platform
+        import zipfile
+        import tempfile
+        arq = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
+        base = "https://nodejs.org/dist/latest-v22.x/"
+        with urllib.request.urlopen(base + "SHASUMS256.txt", timeout=30) as r:
+            linea = next(x for x in r.read().decode().splitlines() if x.endswith("-win-%s.zip" % arq))
+        suma, nombre = linea.split()
+        print("Bajando Node (%s)…" % nombre, flush=True)
+        tmp = tempfile.mkdtemp()
+        zp = os.path.join(tmp, nombre)
+        urllib.request.urlretrieve(base + nombre, zp)
+        with open(zp, "rb") as f:
+            if hashlib.sha256(f.read()).hexdigest() != suma:
+                raise SystemExit("La descarga de Node llegó dañada. Inténtalo de nuevo.")
+        with zipfile.ZipFile(zp) as z:
+            z.extractall(tmp)
+        shutil.rmtree(NODE_DIR, ignore_errors=True)
+        shutil.move(os.path.join(tmp, nombre[:-4]), NODE_DIR)
+        npx = npx_propio
     if not npx:
         import tarfile
         import tempfile
@@ -3926,7 +4219,7 @@ def _wrangler():
 
 
 def _correr(cmd, cwd=None, entrada=None, mostrar=True):
-    env = dict(os.environ, PATH=os.pathsep.join([os.path.join(NODE_DIR, "bin"), os.environ.get("PATH", "")]))
+    env = dict(os.environ, PATH=os.pathsep.join([NODE_DIR if WIN else os.path.join(NODE_DIR, "bin"), os.environ.get("PATH", "")]))
     r = subprocess.run(cmd, cwd=cwd, input=entrada, capture_output=True, text=True, env=env)
     if mostrar and r.returncode != 0:
         print((r.stderr or r.stdout)[-1500:], file=sys.stderr)
@@ -4186,8 +4479,8 @@ ORDENES = ("estado", "ruben", "whatsapp", "pasarela", "codigo", "verificacion", 
 
 def atajo():
     """~/ElTaller/taller: los comandos de instalación sin escribir rutas (`~/ElTaller/taller estado`)."""
-    p = os.path.join(BASE, "taller")
-    texto = '#!/bin/sh\nexec "%s" "%s" "$@"\n' % (sys.executable, os.path.abspath(__file__))
+    p = os.path.join(BASE, "taller.cmd" if WIN else "taller")
+    texto = ('@"%s" -X utf8 "%s" %%*\r\n' if WIN else '#!/bin/sh\nexec "%s" "%s" "$@"\n') % (sys.executable, os.path.abspath(__file__))
     try:
         if open(p).read() == texto:
             return
@@ -4199,20 +4492,38 @@ def atajo():
 
 
 def main():
+    if WIN and not sys.flags.utf8_mode:  # sin esto, Windows lee lo que dicen las IAs en su página de códigos (y rompe los acentos)
+        sys.exit(subprocess.call([sys.executable, "-X", "utf8"] + sys.argv))
     if "--arranque" in sys.argv:
         return arranque()
+    if "--vigilar" in sys.argv:
+        return vigilar()
     if len(sys.argv) > 1 and sys.argv[1] in ORDENES:
         sys.exit(cli(sys.argv[1:]))
     os.makedirs(PRIV, mode=0o700, exist_ok=True)
     os.chmod(PRIV, 0o700)
     os.makedirs(BASE, exist_ok=True)
+    if WIN:  # uno solo: si ya hay un servidor corriendo, este no hace nada (el candado vive lo que viva este proceso)
+        _candados.append(_candado("servidor.lock"))
+        if not _candados[-1]:
+            print("Ya hay un El Taller corriendo en este computador", flush=True)
+            time.sleep(60)
+            sys.exit(3)
     cargar()
     atajo()
     hilos = [trabajador, cuidar_hijos, recoger_conexion, escuchar_taller, escuchar_telegram, buscar_version, hilo_espacio,
-             vigilar_pin]
+             vigilar_pin] + ([preparar_oido] if WIN else [])
     if CON_PANEL:
         hilos += [ThreadingHTTPServer(("127.0.0.1", PANEL_PORT), Panel).serve_forever,
                   ThreadingHTTPServer(("127.0.0.1", WEBHOOK_PORT), Webhook).serve_forever]
+        if WIN:  # en Windows "localhost" prueba primero ::1, y un puerto cerrado ahí tarda 2 segundos en contestar que no
+            class _Seis(ThreadingHTTPServer):
+                address_family = socket.AF_INET6
+            for puerto, manejador in ((PANEL_PORT, Panel), (WEBHOOK_PORT, Webhook)):
+                try:
+                    hilos.append(_Seis(("::1", puerto), manejador).serve_forever)
+                except OSError:  # sin IPv6: localhost va directo a 127.0.0.1
+                    pass
     for fn in hilos:
         threading.Thread(target=fn, daemon=True).start()
     print("El Taller %s · %s · negocio %s" % (VERSION, "panel http://localhost:%d · webhook :%d" % (PANEL_PORT, WEBHOOK_PORT) if CON_PANEL
@@ -4228,6 +4539,8 @@ def main():
     signal.signal(signal.SIGINT, salir)
     if "--abrir" in sys.argv and sys.platform == "darwin":
         subprocess.Popen(["open", "http://localhost:%d" % PANEL_PORT])
+    elif "--abrir" in sys.argv and WIN:
+        os.startfile("http://localhost:%d" % PANEL_PORT)
     while True:
         time.sleep(3600)
 

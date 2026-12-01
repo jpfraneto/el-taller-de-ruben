@@ -11,7 +11,11 @@ curl -fsSL https://turuben.cl/instalar | bash
 ```
 
 En un Mac, pégalo en la Terminal: se abre tu panel y ahí sigues con botones. En un servidor Linux (Ubuntu o Debian),
-la misma línea como root.
+la misma línea como root. En Windows (10 o 11), en PowerShell:
+
+```
+irm https://turuben.cl/taller.ps1 | iex
+```
 
 ## Cómo funciona
 
@@ -30,7 +34,7 @@ tu teléfono ◀──────────────── respuesta ◀�
 - **La IA es tuya.** Entras tú, con tu cuenta, en tu computador. Rubén nunca ve ni guarda tu sesión, y no usa claves
   de API: tu costo de IA es tu suscripción mensual, fijo.
 - **La caja.** La IA trabaja sin pedir permiso, pero dentro de una caja (`sandbox-exec` en Mac, `bubblewrap` en Linux):
-  escribe en la carpeta de tu negocio y poco más; no lee tus llaves ni tus secretos.
+  escribe en la carpeta de tu negocio y poco más; no lee tus llaves ni tus secretos. En Windows todavía no hay caja.
 - **Lo que no se deshace espera tu sí.** Publicar, pagar, borrar de a muchos, escribirle a otros: Rubén lo deja listo
   y te pregunta. `guardia.py` frena esos comandos sin tu sí.
 - **Una sola conversación, que no se olvida.** Para ti es un solo chat largo; a la IA le llega en tramos cortos
@@ -50,7 +54,7 @@ de todo. Si no lo tienes, Rubén te entrevista el primer día y lo escribe conti
 
 | | |
 |---|---|
-| `install.sh` | la línea (Mac y Linux). Windows: `install.ps1` + `taller.ps1`, el instalador viejo, sin probar en un Windows de verdad |
+| `install.sh` | la línea (Mac y Linux). Windows: `install.ps1` (su gemelo: Python propio, Git portátil si falta, arranca solo al iniciar sesión) + `taller.ps1` (el arranque ASCII que lo baja) |
 | `servidor/` | lo que corre en tu computador: `taller.py` (servidor, panel, cola, caja, adaptadores de IA, actualizaciones), `hilo.py` (la conversación en tramos y su memoria), `correo.py` (lo que llega mientras trabaja), `navegador.py` (su Brave, con perfil propio), `guardia.py`, `maestro.md` (cómo trabaja Rubén), el panel y `PLANO.md` (lo que Rubén tiene que ser en cualquier computador) |
 | `plantilla/` | la carpeta de un negocio recién nacido: su memoria (`negocio/`) y sus skills |
 | `reels/` | los reels en tu computador |
