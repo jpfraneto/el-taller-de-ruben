@@ -96,16 +96,27 @@ function Instalar-ElTaller {
         if (-not $vivo) { Para "La hoja no respondió en $panel. Mándale a JP lo que dice este archivo: $priv\servidor.log" }
         Ok 'Arranca solo'
 
-        # Un acceso en el escritorio, para volver a la hoja cuando quiera
+        # «Rubén» en el escritorio y en el menú Inicio: abre su hoja, y si Rubén se había caído, primero lo levanta
+        # (taller.py --despertar). Es lo único que Mati tiene que recordar si algo no anda.
         try {
-            $esc = [Environment]::GetFolderPath('Desktop')
-            if ($esc) { [IO.File]::WriteAllText((Join-Path $esc 'Rubén.url'), "[InternetShortcut]`r`nURL=$panel/`r`n") }
+            $sh = New-Object -ComObject WScript.Shell
+            foreach ($dir in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) {
+                if (-not $dir) { continue }
+                Remove-Item -Force (Join-Path $dir 'Rubén.url') -ErrorAction SilentlyContinue  # el acceso de antes (solo abría la hoja)
+                $l = $sh.CreateShortcut((Join-Path $dir 'Rubén.lnk'))
+                $l.TargetPath = Join-Path $base '.python\pythonw.exe'
+                $l.Arguments = '-X utf8 "' + (Join-Path $base '.servidor\taller.py') + '" --despertar'
+                $l.WorkingDirectory = $base
+                $l.IconLocation = (Join-Path $base '.servidor\img\icono.ico') + ',0'
+                $l.Description = 'Abre la hoja de tu Rubén (y lo despierta si estaba dormido)'
+                $l.Save()
+            }
         } catch { }
 
         if ($env:TALLER_NO_ABRIR -ne '1') { Start-Process "$panel/" }
         Write-Host ''
         Write-Host 'Listo.' -ForegroundColor White -NoNewline
-        Write-Host " Rubén se abrió en tu navegador ($panel). En el escritorio quedó «Rubén» para volver."
+        Write-Host " Rubén se abrió en tu navegador ($panel). Si algún día no te contesta, toca «Rubén» en el escritorio: lo despierta."
         Write-Host 'Puedes cerrar esta ventana: todo lo demás se hace ahí.'
         Write-Host ''
     } catch {
