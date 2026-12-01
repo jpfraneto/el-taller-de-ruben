@@ -15,9 +15,20 @@ import urllib.error
 import urllib.request
 import uuid
 
-API = (os.environ.get("TALLER_TG_API") or "https://api.telegram.org").rstrip("/")
 MAX_TEXTO = 4000  # Telegram corta en 4096
-ARCHIVO_MAX = 50 << 20  # lo que deja subir la API de bots (bajar: 20 MB)
+
+
+def configurar():
+    """TALLER_TG_API: otro servidor de la API de bots. TALLER_TG_LOCAL=1: es uno propio en modo --local (telegram-bot-api
+    en el mismo computador): los archivos se leen del disco y pueden pesar hasta 2 GB, para los videos largos."""
+    global API, LOCAL, ARCHIVO_MAX, BAJAR_MAX
+    API = (os.environ.get("TALLER_TG_API") or "https://api.telegram.org").rstrip("/")
+    LOCAL = os.environ.get("TALLER_TG_LOCAL") == "1"
+    ARCHIVO_MAX = (2000 if LOCAL else 50) << 20  # lo que deja subir la API de bots
+    BAJAR_MAX = (2000 if LOCAL else 20) << 20
+
+
+configurar()
 TOKEN = re.compile(r"^\d{5,15}:[A-Za-z0-9_-]{30,50}$")
 
 
@@ -68,18 +79,21 @@ def novedades(token, offset, espera=25):
 
 # ── otro Rubén: el dueño crea un bot nuevo desde el chat de este (Telegram «managed bots», Bot API 9.6) ──
 def preparar(token, comandos):
-    """Que este bot pueda crear otros (can_manage_bots: sin pasar por BotFather) y su menú de comandos."""
-    llamar(token, "setMySettings", {"can_manage_bots": True}, timeout=15)
+    """Que este bot pueda crear otros (can_manage_bots: sin pasar por BotFather), que en un grupo lea todo (solo cuenta lo
+    de sus dueños; sin esto ve solo los comandos) y su menú de comandos."""
+    llamar(token, "setMySettings", {"can_manage_bots": True, "can_read_all_group_messages": True}, timeout=15)
     llamar(token, "setMyCommands", {"commands": [{"command": k, "description": v} for k, v in comandos]}, timeout=15)
 
 
-def pedir_bot(token, chat, texto, etiqueta, nombre, usuario):
+def pedir_bot(token, chat, texto, etiqueta, nombre, usuario, enlace=""):
     """Un botón grande abajo del chat: al tocarlo, Telegram le muestra al dueño el bot nuevo con su nombre y su @ ya
-    escritos; confirma y nace (manejado por este bot, que recibe su token)."""
-    llamar(token, "sendMessage", {"chat_id": chat, "text": negritas(texto), "parse_mode": "HTML", "reply_markup": {
-        "keyboard": [[{"text": etiqueta, "request_managed_bot": {"request_id": 1, "suggested_name": nombre,
-                                                                 "suggested_username": usuario}}]],
-        "resize_keyboard": True, "one_time_keyboard": True}})
+    escritos; confirma y nace (manejado por este bot, que recibe su token). En un grupo ese botón no existe: va el
+    mismo pedido como link (enlace, t.me/newbot/…) en un botón del mensaje."""
+    marcado = ({"inline_keyboard": [[{"text": etiqueta, "url": enlace}]]} if enlace else
+               {"keyboard": [[{"text": etiqueta, "request_managed_bot": {"request_id": 1, "suggested_name": nombre,
+                                                                         "suggested_username": usuario}}]],
+                "resize_keyboard": True, "one_time_keyboard": True})
+    llamar(token, "sendMessage", {"chat_id": chat, "text": negritas(texto), "parse_mode": "HTML", "reply_markup": marcado})
 
 
 def bot_nuevo(u):
@@ -102,7 +116,8 @@ def token_de(token, bot_id):
 
 # lo que manda el dueño → lo que entiende taller.py: el mismo [audio]/[foto]/… que WhatsApp
 def mensaje(u):
-    """Un update → {de, chat, privado, mid, id, texto, media, ts, nombre, start} o None si no es un mensaje."""
+    """Un update → {de, chat, privado, grupo, titulo, mid, id, texto, media, ts, nombre, start, nuevos, responde_a} o None
+    si no es un mensaje. nuevos: los ids que entraron al grupo; responde_a: el id de quien escribió el mensaje que responde."""
     m = u.get("message")
     if not m or m.get("managed_bot_created"):  # (el aviso de un bot nuevo no es un mensaje: lo ve bot_nuevo)
         return None
@@ -124,8 +139,11 @@ def mensaje(u):
     if s:
         start = s.group(1) or ""
     return {"de": str(de.get("id", "")), "chat": str(chat.get("id", "")), "privado": chat.get("type") == "private",
+            "grupo": chat.get("type") in ("group", "supergroup"), "titulo": chat.get("title") or "",
             "id": m.get("message_id"), "mid": "tg:%s:%s" % (chat.get("id"), m.get("message_id")), "texto": texto,
-            "media": media, "ts": float(m.get("date") or 0) or None, "nombre": de.get("first_name") or "", "start": start}
+            "media": media, "ts": float(m.get("date") or 0) or None, "nombre": de.get("first_name") or "", "start": start,
+            "nuevos": [str(x.get("id")) for x in m.get("new_chat_members") or []],
+            "responde_a": str(((m.get("reply_to_message") or {}).get("from") or {}).get("id", ""))}
 
 
 def partir(texto, n=MAX_TEXTO):
@@ -175,10 +193,13 @@ def escribiendo(token, chat):
 
 
 def url_archivo(token, file_id):
-    """Dónde bajar un archivo que mandó el dueño (el link lleva el token: nunca se anota)."""
-    f = llamar(token, "getFile", {"file_id": file_id}, timeout=30)
+    """Dónde bajar un archivo que mandó el dueño (el link lleva el token: nunca se anota). Con un servidor --local, la
+    ruta en el disco (empieza con /): el archivo ya está en este computador."""
+    f = llamar(token, "getFile", {"file_id": file_id}, timeout=600 if LOCAL else 30)
     if not f.get("file_path"):
         raise Error("Telegram no deja bajar archivos de más de 20 MB por aquí")
+    if LOCAL and os.path.isabs(f["file_path"]):
+        return f["file_path"], int(f.get("file_size") or 0)
     return "%s/file/bot%s/%s" % (API, token, f["file_path"]), int(f.get("file_size") or 0)
 
 
@@ -186,12 +207,14 @@ def mandar_archivo(token, chat, ruta, mime=""):
     """Un archivo del negocio al chat: foto, video, nota de voz (.ogg), audio o documento."""
     mime = mime or mimetypes.guess_type(ruta)[0] or "application/octet-stream"
     if os.path.getsize(ruta) > ARCHIVO_MAX:
-        raise Error("pesa más de 50 MB")
+        raise Error("pesa más de %d MB" % (ARCHIVO_MAX >> 20))
     ext = os.path.splitext(ruta)[1].lower()
     metodo, campo = (("sendVoice", "voice") if ext in (".ogg", ".oga", ".opus") else
                      ("sendPhoto", "photo") if ext in (".jpg", ".jpeg", ".png", ".webp") and os.path.getsize(ruta) < 10 << 20 else
                      ("sendVideo", "video") if ext in (".mp4", ".mov") else
                      ("sendAudio", "audio") if mime.startswith("audio/") else ("sendDocument", "document"))
+    if LOCAL:  # el servidor --local lo lee del disco (un video de 1 GB no pasa por la memoria)
+        return llamar(token, metodo, {"chat_id": chat, campo: "file://" + os.path.abspath(ruta)}, timeout=900)
     borde = uuid.uuid4().hex.encode()
     nombre = re.sub(r'["\r\n\\]', "", os.path.basename(ruta)).encode()
     with open(ruta, "rb") as f:

@@ -60,6 +60,25 @@ PRIV_RAIZ = os.environ.get("TALLER_PRIV") or (
     else os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local"), "ElTaller") if WIN
     else os.path.join(HOME, ".config", "eltaller"))
 PRIV = os.path.join(PRIV_RAIZ, "rubenes", RUBEN) if RUBEN else PRIV_RAIZ
+
+
+def _entorno():
+    """PRIV_RAIZ/entorno.env (KEY=valor, una por línea): lo de este computador que no va en la config de cada Rubén y que
+    todos sus Rubén comparten. Lo deja «adoptar»: la sesión de Claude de un servidor sin navegador
+    (CLAUDE_CODE_OAUTH_TOKEN), su servidor de Telegram propio (TALLER_TG_API, TALLER_TG_LOCAL), su CODEX_HOME."""
+    try:
+        with open(os.path.join(PRIV_RAIZ, "entorno.env"), encoding="utf-8") as f:
+            for linea in f:
+                k, _, v = linea.strip().partition("=")
+                if re.fullmatch(r"[A-Z][A-Z0-9_]*", k) and v and k not in os.environ:
+                    os.environ[k] = v
+    except OSError:
+        pass
+    if telegram:
+        telegram.configurar()
+
+
+_entorno()
 RUBENES = os.path.join(PRIV_RAIZ, "rubenes.json")  # los Rubén de este computador: el primero y los que se agregaron
 GIT_WIN = os.path.join(BASE, ".git-win")  # Windows: el Git portátil que deja install.ps1 (Claude Code necesita su bash)
 
@@ -282,9 +301,10 @@ def publico_listo(c):
 
 
 def carpeta(c=None):
+    """La carpeta del negocio: BASE/<slug>. Una de antes de El Taller (adoptar) se queda donde estaba (negocio.carpeta)."""
     c = c or cargar()
     s = c["negocio"].get("slug")
-    return os.path.join(BASE, s) if s else ""
+    return (c["negocio"].get("carpeta") or os.path.join(BASE, s)) if s else ""
 
 
 def _plantillas():
@@ -804,8 +824,11 @@ def db():
             empezada REAL, terminada REAL, respuesta TEXT, error TEXT);
         CREATE INDEX IF NOT EXISTS tareas_estado ON tareas (estado);
     """)
-    if "abre" not in [x[1] for x in con.execute("PRAGMA table_info(tareas)")]:  # 0.10.1: el turno que abre el sistema (PIN)
+    columnas = [x[1] for x in con.execute("PRAGMA table_info(tareas)")]
+    if "abre" not in columnas:  # 0.10.1: el turno que abre el sistema (PIN)
         con.execute("ALTER TABLE tareas ADD COLUMN abre INTEGER DEFAULT 0")
+    if "quien" not in columnas:  # 0.15: quién lo mandó (en un grupo hablan varios)
+        con.execute("ALTER TABLE tareas ADD COLUMN quien TEXT DEFAULT ''")
     return con
 
 
@@ -820,12 +843,12 @@ def primera_vez(mid):
         con.close()
 
 
-def encolar(canal, a, rol, mid, texto, media=None, sistema=False, ts=None, abre=False):
+def encolar(canal, a, rol, mid, texto, media=None, sistema=False, ts=None, abre=False, quien=""):
     con = db()
     try:
-        con.execute("INSERT INTO tareas (canal, a, rol, mid, texto, media, sistema, llego, creada, abre) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        con.execute("INSERT INTO tareas (canal, a, rol, mid, texto, media, sistema, llego, creada, abre, quien) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                     (canal, a, rol, mid or "", texto, json.dumps(media) if media else "", 1 if sistema else 0, ts or time.time(), time.time(),
-                     1 if abre else 0))
+                     1 if abre else 0, quien or ""))
     finally:
         con.close()
     _hay_trabajo.set()
@@ -845,7 +868,7 @@ def tarea_estado(ids, estado, **extra):
         con.close()
 
 
-def llego(canal, de, mid, texto, media=None, ts=None):
+def llego(canal, de, mid, texto, media=None, ts=None, quien=""):
     """Un mensaje real llegó por Meta. El dueño habla con Claude completo; los clientes, con el que atiende.
     Lo del dueño queda en la cola en disco ANTES de que el relay avance su cursor: si se corta la luz, no se pierde."""
     if not primera_vez(mid):
@@ -865,7 +888,7 @@ def llego(canal, de, mid, texto, media=None, ts=None):
             texto = ("[El Taller] Acabas de nacer: %s te creó porque el dueño lo pidió, y tu primer mensaje fue este: «%s». "
                      "Esto es lo que te contestó:\n\n%s" % (o.get("padre", "otro Rubén"), s_, texto))
         if c["encendido"]:
-            encolar(canal, de, "dueno", mid, texto, media, ts=ts)
+            encolar(canal, de, "dueno", mid, texto, media, ts=ts, quien=quien)
         else:
             evento("Mensaje del dueño con Claude apagado (no respondo): enciéndelo en el panel", "aviso")
         return
@@ -1254,7 +1277,9 @@ def carpeta_correo(c):
 def memoria_de(c):
     """negocio/memoria.md; la de otro Rubén del mismo negocio es suya (su conversación es otra): negocio/memoria-<nombre>.md."""
     o = c.get("oficio") or {}
-    return "negocio/memoria-%s.md" % slug(o["nombre"]) if o.get("mismo") and o.get("nombre") else "negocio/memoria.md"
+    if o.get("mismo") and o.get("nombre"):
+        return "%s-%s.md" % ((c["negocio"].get("memoria") or "negocio/memoria.md")[:-3], slug(o["nombre"]))
+    return c["negocio"].get("memoria") or "negocio/memoria.md"  # (una carpeta de antes trae la suya: adoptar)
 
 
 def agente_claude(c, p):
@@ -1508,6 +1533,15 @@ def pensar(c, mensaje, confirmado=False, abre=False, tramo=None):
                         "Parar lo decide él, nunca tú.\n") % (py_cmd(os.path.join(AQUI, "correo.py"), "leer", cor),
                                                               py_cmd(os.path.join(AQUI, "correo.py"), "decir", cor))
         maestro += oficio_y_hermanos(c)
+        try:  # un Rubén adoptado: lo que su bot de antes sabía (lo de El Taller manda donde no coincidan)
+            with open(os.path.join(PRIV, "antes.md"), encoding="utf-8") as f:
+                maestro += ("\n## Lo que ya sabías (las instrucciones de tu bot de antes, en este mismo negocio)\nAntes de El Taller, "
+                            "aquí trabajaba un bot hecho a mano, y ahora eres tú: el mismo bot, el mismo chat y la misma carpeta. "
+                            "Esto es lo que él sabía; sigue valiendo, salvo lo que diga otra cosa de arriba (los archivos y el "
+                            "formato van como dice El Taller). Los comandos /lista, /codex, /cloudflare y /dominio ya no existen: si los "
+                            "piden, hazlo tú a mano. Los links de Google Drive los bajas tú (gdown).\n\n" + f.read() + "\n")
+        except OSError:
+            pass
         if os.path.exists(os.path.join(AQUI, "navegador.py")):
             maestro += ("\n## Tu navegador\nTienes tu propio navegador, sin ventana y con tu perfil (nunca el del dueño): "
                         "`%s ir <url>`, después `texto`, `foto <archivo.png>` o `js <expresión>` (y `cerrar`). La primera "
@@ -1526,11 +1560,14 @@ def pensar(c, mensaje, confirmado=False, abre=False, tramo=None):
                         "- Si quiere volver atrás, usa el historial del borrador y pregúntale antes de publicar de nuevo.\n") % (
                 s["borrador"], s.get("url_borrador", ""), s["vivo"], s.get("url", ""), s["borrador"], s["vivo"])
         dueno = c["negocio"].get("dueno", "") or "Dueño"
-        prompt = "[%s · por %s]\n%s" % (time.strftime("%Y-%m-%d %H:%M"), canal, mensaje["texto"] if mensaje.get("sistema")
+        a = mensaje.get("a") or ""
+        if mensaje["canal"] == "telegram" and es_grupo(a):
+            canal = "el grupo de Telegram «%s»" % ((c["telegram"].get("grupos") or {}).get(a) or "sin nombre")
+        prompt = "[%s · por %s]\n%s" % (time.strftime("%Y-%m-%d %H:%M"), canal, mensaje["texto"] if mensaje.get("sistema") or mensaje.get("nombres")
                                          else "%s:\n%s" % (dueno, mensaje["texto"]))
         h, motor = hilo_de(c), agente_de(c) or "claude"
         if h:  # su tramo de conversación (o uno nuevo, que parte con su memoria y por dónde iban)
-            prompt, sesion = h.preparar("dueno", motor, prompt, *(tramo or (False, "")))
+            prompt, sesion = h.preparar(chat_hilo(a), motor, prompt, *(tramo or (False, "")))
         else:
             sesion = c.get("sesion_id")
         nueva = {}
@@ -1541,8 +1578,8 @@ def pensar(c, mensaje, confirmado=False, abre=False, tramo=None):
                                   "guardar_sesion": (lambda s_: nueva.update(s=s_)) if h else
                                   (lambda s_: cambiar(lambda c2: c2.update(sesion_id=s_)))})
         if h:
-            h.despues("dueno", motor, nueva.get("s") or sesion, "El Taller" if mensaje.get("sistema") else dueno,
-                      mensaje["texto"], texto, _ultimo.get("contexto", 0))
+            h.despues(chat_hilo(a), motor, nueva.get("s") or sesion, "El Taller" if mensaje.get("sistema") else
+                      "varios" if mensaje.get("nombres") else dueno, mensaje["texto"], texto, _ultimo.get("contexto", 0))
         return texto
 
 
@@ -1568,6 +1605,18 @@ def hermanos(c):
 def oficio_y_hermanos(c):
     """Lo que va en el prompt de cada Rubén: su oficio (si nació de otro), sus hermanos y cómo crear otro."""
     out, o, her = "", c.get("oficio") or {}, hermanos(c)
+    duenos = c["dueno"].get("telegram", [])
+    if len(duenos) > 1 or c["telegram"].get("grupos"):
+        otros = [nombre_de(c, d) for d in duenos][1:]
+        out += ("\n## Quién te escribe\nTe escriben %s%s, por privado o en un grupo de Telegram. Cuando son varios, cada mensaje "
+                "empieza con el nombre de quien lo manda. En un grupo a veces se hablan entre ellos: si un mensaje no es para ti y "
+                "no tienes nada que aportar, responde exactamente %s y no se manda nada.\n") % (
+            nombre_de(c, duenos[0], c["negocio"].get("dueno") or "el dueño") if duenos else "el dueño",
+            (" y " + ", ".join(otros)) if otros else "", SILENCIO)
+    d = carpeta(c)
+    if d and not os.path.isdir(os.path.join(d, "negocio")):
+        out += ("\n## Esta carpeta\nEs de antes de El Taller y tiene su propio orden: lo que dice su AGENTS.md manda. Donde este "
+                "prompt nombra archivos de negocio/ que aquí no existen, usa los que dice AGENTS.md (y tu memoria es `%s`).\n" % memoria_de(c))
     if o.get("nombre"):
         out += ("\n## Tu oficio\nEn el chat te llamas %s. Naciste porque el dueño quiso un Rubén para esto, y así te presentaste: "
                 "«%s»\n") % (o["nombre"], o.get("texto", ""))
@@ -1582,7 +1631,7 @@ def oficio_y_hermanos(c):
                 "su chat (con su @). En tus commits agrega solo lo que tú cambiaste (`git add <archivos>`, no `-A`); si "
                 "git dice que está ocupado (index.lock), espera unos segundos y vuelve a intentar.\n") % "\n".join(
             "- %s (@%s)%s" % (h["nombre"], h["bot"], ": " + h["oficio"] if h["oficio"] else "") for h in her)
-    if c["telegram"].get("token") and (sys.platform == "darwin" or WIN):
+    if c["telegram"].get("token") and (sys.platform == "darwin" or WIN or systemd_usuario()):
         out += ("\n## Otro Rubén\nEl dueño puede tener más de un Rubén, cada uno con su chat en Telegram y su oficio. Si te lo "
                 "pide (o escribe /otroruben), o si le serviría (te pide de todo y las conversaciones se le mezclan), ayúdalo:\n"
                 "- Entiende para qué es, con lo que ya sabes de él. Si no está claro, pregúntale en una frase.\n"
@@ -1735,6 +1784,7 @@ PIDE_SI = re.compile(r"(dime|resp[oó]nde(me)?|me dices|escr[ií]beme|cont[eé]s
 CONFIRMAR_VIGENCIA = 6 * 3600  # un sí sirve para lo que Ruben preguntó en las últimas 6 horas
 SISTEMA = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?SISTEMA\s*:\s*(.+?)[*_`\s]*$", re.M)  # cambiar el sistema: pide el PIN
 ARCHIVO = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?ARCHIVO\s*:\s*(.+?)\s*$", re.M)  # mandarle un archivo al dueño
+SILENCIO = "(silencio)"  # lo que responde Rubén en un grupo cuando el mensaje no era para él
 OTRO_RUBEN = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?OTRO\s+RUB[EÉ]N\s*:\s*(.+?)[*_`\s]*$", re.M)  # el dueño quiere otro Rubén
 PIN_VIGENCIA = 15 * 60
 
@@ -1757,10 +1807,12 @@ def bajar_media(c, media):
     """Lo que el dueño manda (foto, audio, video, documento) se guarda en su material: negocio/material/whatsapp/AAAA-MM-DD/.
     Meta da un link que vence en minutos; el archivo es lo que queda. Devuelve la ruta dentro de la carpeta."""
     w, ver = c["whatsapp"], c["meta"]["graph_version"]
+    tope = MEDIA_MAX
     if media.get("canal") == "telegram":  # su bot: el link lleva el token, así que no se anota en ningún lado
         url, n = telegram.url_archivo(c["telegram"]["token"], media["id"])
-        if n > MEDIA_MAX:
-            raise RuntimeError("pesa más de 100 MB")
+        tope = max(MEDIA_MAX, telegram.BAJAR_MAX)  # su servidor de Telegram propio: videos de hasta 2 GB
+        if n > tope:
+            raise RuntimeError("pesa más de %d MB" % (tope >> 20))
         token, j = "", {"mime_type": media.get("mime", "")}
     elif es_ruben(c):  # el archivo lo trae el reparto (el token de Rubén no está aquí)
         tm = c["taller_meta"]
@@ -1776,11 +1828,15 @@ def bajar_media(c, media):
     mime = (j.get("mime_type") or media.get("mime") or "").split(";")[0].strip()
     nombre = re.sub(r"[^\w.-]+", "-", os.path.splitext(media.get("nombre") or "")[0])[:60].strip("-")
     ext = EXT.get(mime) or os.path.splitext(media.get("nombre") or "")[1][:6] or ""
-    rel = os.path.join("negocio", "material", media.get("canal") or "whatsapp", time.strftime("%Y-%m-%d"),
+    rel = os.path.join(*([c["negocio"]["entrada"]] if c["negocio"].get("entrada") else  # (la de una carpeta de antes: adoptar)
+                         ["negocio", "material", media.get("canal") or "whatsapp"]), time.strftime("%Y-%m-%d"),
                        "%s-%s-%s%s%s" % (time.strftime("%H%M%S"), MEDIA_NOMBRE.get(media["tipo"], "archivo"),
                                          re.sub(r"\W", "", media["id"])[-6:], "-" + nombre if nombre else "", ext))
     destino = os.path.join(carpeta(c), rel)
     os.makedirs(os.path.dirname(destino), exist_ok=True)
+    if os.path.isabs(url):  # ya está en este computador (el servidor de Telegram propio lo dejó en el disco)
+        shutil.move(url, destino)
+        return rel
     req = urllib.request.Request(url, headers=dict({"User-Agent": "ElTaller/" + VERSION}, **({"Authorization": "Bearer " + token} if token else {})))
     with urllib.request.urlopen(req, timeout=120) as r, open(destino + ".parte", "wb") as f:
         n = 0
@@ -1789,8 +1845,8 @@ def bajar_media(c, media):
             if not b:
                 break
             n += len(b)
-            if n > MEDIA_MAX:
-                raise RuntimeError("pesa más de 100 MB")
+            if n > tope:
+                raise RuntimeError("pesa más de %d MB" % (tope >> 20))
             f.write(b)
     os.replace(destino + ".parte", destino)
     return rel
@@ -2082,6 +2138,8 @@ def texto_del_dueno(c, partes):
     out = []
     for x in partes:
         t = x["texto"]
+        if x.get("quien"):  # en un grupo (o con más de un dueño): cada mensaje con quién lo mandó
+            t = "%s: %s" % (x["quien"], t)
         if x.get("media"):
             media = json.loads(x["media"])
             nombre = MEDIA_NOMBRE.get(media["tipo"], "archivo")
@@ -2131,9 +2189,14 @@ def atender(m):
                 "%H:%M", time.localtime(float(m["partes"][0]["llego"]))))
         if m["canal"] == "whatsapp" and m.get("id"):
             wa_escribiendo(c, m["id"])
-        if m["canal"] == "telegram":  # 👀: lo vio; "escribiendo…" mientras trabaja
-            tg_reaccion(c, m["partes"], "👀")
-            threading.Thread(target=tg_escribiendo, args=(c, m["a"], listo), daemon=True).start()
+        grupo = m["canal"] == "telegram" and es_grupo(m["a"])
+
+        def lo_vio():
+            if m["canal"] == "telegram":  # 👀: lo vio; "escribiendo…" mientras trabaja
+                tg_reaccion(c, m["partes"], "👀")
+                threading.Thread(target=tg_escribiendo, args=(c, m["a"], listo), daemon=True).start()
+        if not grupo:  # (en un grupo, solo si es para él: lo decide la puerta)
+            lo_vio()
         if cliente:
             crudo = pensar_cliente(c, {"canal": m["canal"], "a": m["a"], "texto": "\n\n".join(x["texto"] for x in m["partes"])})
         else:
@@ -2144,12 +2207,14 @@ def atender(m):
             tramo = None
             h = hilo_de(c) if not (m.get("sistema") or m.get("abre") or pc or any(x.get("media") for x in m["partes"])) else None
             if h:  # un "gracias" o un "ok" no despierta a Ruben (lo que espera un sí o trae archivos, siempre lo despierta)
-                accion, nuevo, tema = h.puerta("dueno", c["negocio"].get("dueno") or "El dueño", texto)
+                quien = m["partes"][-1].get("quien") or c["negocio"].get("dueno") or "El dueño"
+                accion, nuevo, tema = h.puerta(chat_hilo(m["a"]), quien, texto, grupo=grupo)
                 if accion != "responder":
                     listo.set()
-                    evento("El dueño escribió «%s»: no hace falta despertar a Ruben" % re.sub(r"\s+", " ", texto)[:60])
-                    tarea_estado(m["ids"], "lista", respuesta="(acuse, sin IA)")
-                    if m["canal"] == "telegram":
+                    evento("%s escribió «%s»: %s" % (quien, re.sub(r"\s+", " ", texto)[:60], "no era para Ruben" if accion == "ignorar"
+                                                     else "no hace falta despertar a Ruben"))
+                    tarea_estado(m["ids"], "lista", respuesta="(no era para Ruben)" if accion == "ignorar" else "(acuse, sin IA)")
+                    if m["canal"] == "telegram" and accion == "acusar":
                         tg_reaccion(c, m["partes"], "👍")
                     return
                 tramo = (nuevo, tema)
@@ -2167,7 +2232,10 @@ def atender(m):
                          "hazlo ahora y cuéntale el resultado, distinguiendo lo que quedó hecho de lo que no."
                          % (c["negocio"].get("dueno", "El dueño"), texto.strip(), pc["accion"]))
                 evento("El dueño confirmó: %s" % pc["accion"])
-            crudo = pensar(c, {"canal": m["canal"], "texto": texto, "sistema": m.get("sistema")}, confirmado=bool(confirmado),
+            if grupo:
+                lo_vio()
+            crudo = pensar(c, {"canal": m["canal"], "texto": texto, "sistema": m.get("sistema"), "a": m["a"],
+                               "nombres": any(x.get("quien") for x in m["partes"])}, confirmado=bool(confirmado),
                            abre=bool(m.get("abre")), tramo=tramo)
         avisos = [x.strip() for x in AVISO.findall(crudo)] if cliente else []
         pide = [x.strip() for x in CONFIRMAR.findall(crudo)] if not cliente else []
@@ -2175,6 +2243,8 @@ def atender(m):
         archivos = [x.strip() for x in ARCHIVO.findall(crudo)][:5] if not cliente else []
         otro = [x.strip() for x in OTRO_RUBEN.findall(crudo)] if not cliente else []
         respuesta = para_chat(OTRO_RUBEN.sub("", ARCHIVO.sub("", SISTEMA.sub("", CONFIRMAR.sub("", AVISO.sub("", crudo))))), m["canal"])
+        if respuesta.strip().strip("*_").lower() == SILENCIO:  # en un grupo, lo que no era para él: no se manda nada
+            respuesta = ""
         if cambio:
             original = "\n\n".join(x["texto"] for x in m["partes"] if not m.get("sistema"))
             respuesta = (respuesta + "\n\n" if respuesta else "") + pedir_pin(c, m, cambio[-1][:300], original)
@@ -2187,7 +2257,7 @@ def atender(m):
         listo.set()
         if respuesta:
             enviar(cargar(), m["canal"], m["a"], respuesta)
-        if m["canal"] == "telegram":
+        if m["canal"] == "telegram" and (respuesta or not grupo):
             tg_reaccion(c, m["partes"], "👍")
         if otro:
             respuesta += "\n\n" + pedir_otro_ruben(cargar(), m, otro[-1])
@@ -2451,7 +2521,9 @@ def chk_aislamiento():
 
 def chk_arranque():
     if sys.platform.startswith("linux"):  # el instalador de Linux deja el servicio eltaller en systemd
-        r = subprocess.run(["systemctl", "is-active", "eltaller"], capture_output=True, text=True)
+        usuario = os.path.exists(os.path.join(UNIDADES, UNIDAD + ".service"))  # (o, sin root, uno del usuario: adoptar)
+        r = subprocess.run(["systemctl"] + (["--user"] if usuario else []) + ["is-active", UNIDAD if usuario else "eltaller"],
+                           capture_output=True, text=True)
         return (r.stdout.strip() == "active"), ("Arranca solo al prender el servidor y se levanta si se cae"
                                                 if r.stdout.strip() == "active" else "No está como servicio (systemd)")
     if WIN:
@@ -2699,7 +2771,7 @@ def escuchar_telegram():
             continue
         if tg["token"] != token_:
             token_, espera = tg["token"], 2
-            if tg.get("preparado") != tg.get("id") and (sys.platform == "darwin" or WIN):
+            if tg.get("preparado") != tg.get("id") and (sys.platform == "darwin" or WIN or systemd_usuario()):
                 try:
                     telegram.preparar(tg["token"], COMANDOS)
                     cambiar(lambda c2: c2["telegram"].update(preparado=c2["telegram"].get("id")))
@@ -2747,12 +2819,12 @@ def pedir_otro_ruben(c, m, linea):
     partes = [x.strip() for x in linea.split("|")] + ["", "", ""]
     nombre = re.sub(r"[*_`]", "", partes[0])[:40].strip() or "Rubén"
     o = {"nombre": nombre, "mismo": not partes[1].lower().startswith("apart"), "texto": partes[2][:400],
-         "pregunta": partes[3][:300], "creado": time.time()}
+         "pregunta": partes[3][:300], "creado": time.time(), "chat": m["a"]}
     if m["canal"] != "telegram" or not c["telegram"].get("token"):
         texto = "Otro Rubén se crea desde Telegram: escríbeme /otroruben por allá y te pongo el botón."
         enviar(c, m["canal"], m["a"], texto)
         return texto
-    if not (sys.platform == "darwin" or WIN):
+    if not (sys.platform == "darwin" or WIN or systemd_usuario()):
         texto = "En este computador, por ahora, vive un solo Rubén."
         enviar(c, m["canal"], m["a"], texto)
         return texto
@@ -2761,7 +2833,8 @@ def pedir_otro_ruben(c, m, linea):
     texto = "Toca el botón de abajo para crear a *%s*. Telegram te muestra su nombre y su @ ya escritos: solo confirma." % nombre
     try:
         telegram.llamar(tok, "setMySettings", {"can_manage_bots": True}, timeout=15)
-        telegram.pedir_bot(tok, m["a"], texto, boton_otro(nombre), nombre, usuario)
+        telegram.pedir_bot(tok, m["a"], texto, boton_otro(nombre), nombre, usuario,
+                           enlace=enlace_otro(c, o) if es_grupo(m["a"]) else "")  # (en un grupo, el botón es un link)
     except telegram.Error as e:  # un Telegram viejo: el mismo pedido, como link
         evento("El botón para crear otro Rubén no salió (%s): mando el link" % e, "aviso")
         texto = "Para crear a *%s*, toca aquí y confirma: %s" % (nombre, enlace_otro(c, o))
@@ -2787,17 +2860,28 @@ def nacio_bot(b):
         o = {"mismo": True, "texto": "", "pregunta": ""}
     nombre, padre = b["nombre"] or o.get("nombre") or "Rubén", c["telegram"].get("nombre") or "Rubén"
     tok_padre, de = c["telegram"]["token"], b["de"]
+    aqui = o.get("chat") or de  # donde lo pidió (un grupo, o su chat con este Rubén)
+    duenos = c["dueno"].get("telegram", [])
     try:
-        telegram.enviar(tok_padre, de, "Ya está. *%s* está naciendo en tu computador: un segundo…" % nombre, sin_teclado=True)
+        telegram.enviar(tok_padre, aqui, "Ya está. *%s* está naciendo en tu computador: un segundo…" % nombre, sin_teclado=not es_grupo(aqui))
         tok = telegram.token_de(tok_padre, b["id"])
         mismo = bool(o.get("mismo", True)) and bool(c["negocio"].get("slug"))
-        r = nuevo_ruben({"telegram": {"token": tok, "bot": b["username"], "nombre": nombre, "id": str(b["id"]),
+        antes = ""
+        if mismo:  # lo que sabía el bot de antes de este negocio (adoptar) también vale para él
+            try:
+                with open(os.path.join(PRIV, "antes.md"), encoding="utf-8") as f:
+                    antes = f.read()
+            except OSError:
+                pass
+        r = nuevo_ruben({"antes": antes, "telegram": {"token": tok, "bot": b["username"], "nombre": nombre, "id": str(b["id"]),
                                   "verificado_en": ahora(), "respondio_en": ahora()},
-                     "dueno": {"telegram": [de]}, "agente": c.get("agente", ""), "modelo": c.get("modelo", ""),
+                     "dueno": {"telegram": [de] + [d for d in duenos if d != de], "nombres": c["dueno"].get("nombres") or {}},
+                     "agente": c.get("agente", ""), "modelo": c.get("modelo", ""),
                      "aislamiento": c.get("aislamiento", True), "encendido": True,
                      "negocio": dict(c["negocio"]) if mismo else {},
                      "oficio": {"nombre": nombre, "texto": o.get("texto", ""), "pregunta": o.get("pregunta", ""), "mismo": mismo,
-                                "padre": padre, "dueno": c["negocio"].get("dueno", "")}})
+                                "padre": padre, "dueno": c["negocio"].get("dueno", ""),
+                                "saluda_a": nombre_de(c, de, c["negocio"].get("dueno", ""))}})  # (el que lo creó)
         cambiar(lambda c2: c2.pop("otro_ruben", None))
         try:  # ¿alcanzó a escribirle? (Telegram no deja que un bot le escriba primero a quien no lo ha abierto)
             with open(os.path.join(PRIV_RAIZ, "rubenes", r["id"], "config.json"), encoding="utf-8") as f:
@@ -2806,20 +2890,24 @@ def nacio_bot(b):
             escribio = False
         texto = ("Listo: nació *%s* y ya te escribió. Está en tus chats: @%s" if escribio else
                  "Listo: nació *%s*. Ábrelo aquí para conocerlo: https://t.me/%s?start=hola") % (nombre, b["username"])
-        telegram.enviar(tok_padre, de, texto)
+        if len(duenos) > 1:  # (Telegram no deja que un bot arme un grupo: lo arma uno de ellos, con este link)
+            texto += "\n\nPara tenerlo también en un grupo nuevo con %s: https://t.me/%s?startgroup=hola" % (
+                " y ".join(nombre_de(c, d) for d in duenos), b["username"])
+        telegram.enviar(tok_padre, aqui, texto)
         anotar("conversacion.jsonl", de="amigo", canal="telegram", texto=texto)
         evento("Nació %s (@%s), %s" % (nombre, b["username"], "del mismo negocio" if mismo else "aparte"))
     except Exception as e:  # noqa: BLE001
         evento("No pude hacer nacer a %s (@%s): %s" % (nombre, b["username"], e), "error")
         try:
-            telegram.enviar(tok_padre, de, "Se me enredó algo al hacer nacer a %s. Quedó anotado: JP lo puede ver." % nombre, sin_teclado=True)
+            telegram.enviar(tok_padre, aqui, "Se me enredó algo al hacer nacer a %s. Quedó anotado: JP lo puede ver." % nombre,
+                            sin_teclado=not es_grupo(aqui))
         except Exception:  # noqa: BLE001
             pass
 
 
 def saludo_hijo(o):
     """Lo primero que le dice un Rubén que nació de otro: quién es, a qué se dedica y su primera pregunta."""
-    s_ = "%s, soy %s, tu nuevo Rubén." % ((o.get("dueno") or "Hola").split()[0], o["nombre"])
+    s_ = "%s, soy %s, tu nuevo Rubén." % ((o.get("saluda_a") or o.get("dueno") or "Hola").split()[0], o["nombre"])
     if o.get("texto"):
         s_ += " " + o["texto"]
     s_ += ("\n\nTrabajo en tu computador junto a %s y sé lo mismo que él de tu negocio: este chat es solo para esto." if o.get("mismo")
@@ -2837,6 +2925,10 @@ def aplicar_semilla():
         with open(ruta, encoding="utf-8") as f:
             sem = json.load(f)
         os.replace(ruta, ruta + ".usada")
+        antes = sem.pop("antes", "")
+        if antes:
+            with open(os.path.join(PRIV, "antes.md"), "w", encoding="utf-8") as f:
+                f.write(antes)
         c = cambiar(lambda c2: _mezclar(c2, sem))
         o, tok, de = c["oficio"], c["telegram"]["token"], c["dueno"]["telegram"][0]
         if not o.get("mismo"):
@@ -2861,9 +2953,55 @@ def aplicar_semilla():
         evento("No pude tomar lo que me dejó el Rubén que me creó: %s" % e, "error")
 
 
+def nombre_de(c, de, defecto=""):
+    """Cómo se llama el que escribe (sus dueños, con nombre: adoptar los trae; si no, su nombre en Telegram)."""
+    return (c["dueno"].get("nombres") or {}).get(de) or defecto or "Alguien"
+
+
+def es_grupo(a):
+    return str(a).startswith("-")  # (en Telegram, los grupos tienen el id negativo)
+
+
+def chat_hilo(a):
+    """La conversación (hilo.py) de ese chat: la del dueño por privado, o la de cada grupo, aparte."""
+    return "grupo%s" % a if es_grupo(a) else "dueno"
+
+
+def tg_grupo(x):
+    """Un mensaje en un grupo donde está su bot. Solo cuenta lo que escriben sus dueños (lo de los demás, nada); cada uno
+    llega con quién lo mandó, y Rubén decide si es para él (hilo.puerta) o se queda callado."""
+    c = cargar()
+    duenos = c["dueno"].get("telegram", [])
+    if x["de"] not in duenos:
+        return
+    if c["telegram"].get("id") and c["telegram"]["id"] in x["nuevos"]:  # un dueño lo sumó a este grupo
+        o = c.get("oficio") or {}
+        telegram.enviar(c["telegram"]["token"], x["chat"], "Hola, soy %s.%s Aquí les respondo a %s; cuando la conversación no es "
+                        "para mí, me quedo callado." % (c["telegram"].get("nombre") or "Rubén", " " + o["texto"] if o.get("texto") else "",
+                                                       " y ".join(nombre_de(c, d) for d in duenos) if len(duenos) > 1 else "ti"))
+        evento("Me sumaron a un grupo de Telegram: %s" % (x["titulo"] or x["chat"]))
+        return
+    if not (x["texto"] or x["media"]) or not primera_vez(x["mid"]):
+        return
+    if x["titulo"] and (c["telegram"].get("grupos") or {}).get(x["chat"]) != x["titulo"]:
+        cambiar(lambda c2: c2["telegram"].setdefault("grupos", {}).update({x["chat"]: x["titulo"]}))
+    texto = x["texto"]
+    if re.match(r"^/otroruben(@\w+)?\s*$", texto.strip()):
+        texto = "Quiero crear otro Rubén (/otroruben)."
+    quien = nombre_de(c, x["de"], x["nombre"])
+    anotar("conversacion.jsonl", de="dueno", canal="telegram", texto="%s: %s" % (quien, texto))
+    if c["encendido"]:
+        encolar("telegram", x["chat"], "dueno", x["mid"], texto, dict(x["media"], canal="telegram") if x["media"] else None,
+                ts=x["ts"], quien=quien)
+
+
 def tg_llego(x):
     """Un mensaje al bot del dueño. «/start <código>» (el enlace del panel) lo asocia; sin dueño todavía, se le dice cómo."""
-    if not x or not x["privado"] or not x["de"]:
+    if not x or not x["de"]:
+        return
+    if x.get("grupo"):
+        return tg_grupo(x)
+    if not x["privado"]:
         return
     c = cargar()
     es_dueno, texto = x["de"] in c["dueno"].get("telegram", []), x["texto"]
@@ -2887,13 +3025,14 @@ def tg_llego(x):
         return
     elif x["start"] is not None:
         texto = "Hola"
-    elif texto.strip() == "/otroruben" or texto.startswith("/otroruben@"):
+    elif re.match(r"^/otroruben(@\w+)?\s*$", texto.strip()):
         texto = "Quiero crear otro Rubén (/otroruben)."
     elif c.get("otro_ruben") and texto.strip() == boton_otro(c["otro_ruben"].get("nombre", "")):
         telegram.enviar(c["telegram"]["token"], x["chat"], "Tu Telegram no abrió la ventanita. Toca aquí y confirma: %s"
                         % enlace_otro(c, c["otro_ruben"]), sin_teclado=True)
         return
-    llego("telegram", x["de"], x["mid"], texto, dict(x["media"], canal="telegram") if x["media"] else None, x["ts"])
+    quien = nombre_de(c, x["de"], x["nombre"]) if len(c["dueno"].get("telegram", [])) > 1 else ""  # (si son varios: cuál)
+    llego("telegram", x["de"], x["mid"], texto, dict(x["media"], canal="telegram") if x["media"] else None, x["ts"], quien=quien)
 
 
 def cuidar_hijos():
@@ -4502,7 +4641,7 @@ def nuevo_ruben(semilla=None):
     """«Agregar otro Rubén»: uno más en este computador, con su propio proceso (su arranque, su vigilante), su carpeta
     privada y sus puertos. Nace vacío y hace sus cuatro misiones, como el primero. Devuelve la dirección de su hoja.
     semilla: lo que le deja el Rubén que lo creó desde Telegram (nacio_bot); lo toma al encender (aplicar_semilla)."""
-    if not (sys.platform == "darwin" or WIN):
+    if not (sys.platform == "darwin" or WIN or systemd_usuario()):
         raise ValueError("En este computador, por ahora, vive un solo Rubén")
     id_ = secrets.token_hex(3)
     with _lock_rubenes:
@@ -4526,8 +4665,8 @@ def nuevo_ruben(semilla=None):
                        env=env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
     if a.returncode != 0:
         raise RuntimeError("No pude encender al Rubén nuevo: %s" % (a.stderr or a.stdout)[-300:])
-    for _ in range(60):
-        if _responde(panel, 1):
+    for _ in range(60):  # (con semilla: listo cuando la tomó; sin panel, como en Linux, no hay otra señal)
+        if os.path.exists(os.path.join(priv, "semilla.json.usada")) if semilla else (not CON_PANEL or _responde(panel, 1)):
             break
         time.sleep(.5)
     evento("Nació otro Rubén en este computador")
@@ -4553,6 +4692,13 @@ def quitar_ruben(id_):
                 winreg.DeleteValue(k, "ElTaller-" + id_)
         except OSError:
             pass
+    elif sys.platform.startswith("linux"):
+        subprocess.run(["systemctl", "--user", "disable", "--now", "eltaller-" + id_], capture_output=True)
+        try:
+            os.remove(os.path.join(UNIDADES, "eltaller-%s.service" % id_))
+        except OSError:
+            pass
+        subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True)
     else:
         etiqueta = "com.eltaller.servidor." + id_
         subprocess.run(["launchctl", "bootout", "gui/%d/%s" % (os.getuid(), etiqueta)], capture_output=True)
@@ -4575,6 +4721,8 @@ def arranque():
     os.makedirs(PRIV, mode=0o700, exist_ok=True)
     if WIN:
         return arranque_windows()
+    if sys.platform.startswith("linux"):
+        return arranque_linux()
     p = instalar_arranque()
     dominio = "gui/%d" % os.getuid()
     subprocess.run(["launchctl", "bootout", dominio + "/" + LABEL], capture_output=True)
@@ -4586,6 +4734,44 @@ def arranque():
         sys.exit(1)
     print("Arranque automático listo: %s" % p)
     print("PANEL http://localhost:%d" % PANEL_PORT)  # install.sh lee esta línea para abrir el panel donde quedó
+
+
+# ───────────────────────── Linux sin root: lo que en Mac hace launchd, con systemd --user ─────────────────────────
+# Un servidor donde Rubén vive en su usuario, sin root (como el de Umbral Sur): cada Rubén es un servicio del usuario
+# (eltaller, eltaller-<id>), que arranca con el servidor (linger) y se levanta si se cae. El de root (install.sh,
+# /etc/systemd/system/eltaller.service) sigue igual.
+UNIDAD = "eltaller" + ("-" + RUBEN if RUBEN else "")
+UNIDADES = os.path.join(HOME, ".config", "systemd", "user")
+
+
+def systemd_usuario():
+    return (sys.platform.startswith("linux") and bool(shutil.which("systemctl"))
+            and subprocess.run(["systemctl", "--user", "show-environment"], capture_output=True).returncode == 0)
+
+
+def arranque_linux():
+    if not systemd_usuario():
+        print("Este servidor no tiene systemd para el usuario: usa la línea de instalación como root", file=sys.stderr)
+        sys.exit(1)
+    ruta = ":".join([os.path.join(HOME, ".local", "bin"), "/usr/local/bin", "/usr/bin", "/bin"])
+    entorno = "".join("Environment=%s=%s\n" % (k, v) for k, v in sorted(os.environ.items()) if k.startswith("TALLER_")
+                      and k not in ("TALLER_PANEL_PORT", "TALLER_WEBHOOK_PORT", "TALLER_RUBEN") and "\n" not in v)
+    log = os.path.join(PRIV, "servidor.log")
+    os.makedirs(UNIDADES, exist_ok=True)
+    with open(os.path.join(UNIDADES, UNIDAD + ".service"), "w") as f:
+        f.write("[Unit]\nDescription=El Taller (Rubén%s)\nAfter=network-online.target\nStartLimitIntervalSec=0\n\n[Service]\n"
+                "WorkingDirectory=%s\nEnvironment=PATH=%s\nEnvironment=PYTHONUNBUFFERED=1\n%sExecStart=%s %s%s\nRestart=always\n"
+                "RestartSec=5\nStandardOutput=append:%s\nStandardError=append:%s\n\n[Install]\nWantedBy=default.target\n" % (
+                    " " + RUBEN if RUBEN else "", HOME, ruta, entorno, sys.executable or "/usr/bin/python3", os.path.abspath(__file__),
+                    " --ruben " + RUBEN if RUBEN else "", log, log))
+    subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True)
+    elegir_puertos()
+    r = subprocess.run(["systemctl", "--user", "enable", UNIDAD], capture_output=True, text=True)
+    r2 = subprocess.run(["systemctl", "--user", "restart", UNIDAD], capture_output=True, text=True)
+    if r.returncode != 0 or r2.returncode != 0:
+        print((r.stderr + r2.stderr).strip(), file=sys.stderr)
+        sys.exit(1)
+    print("Arranque automático listo: %s.service (systemd del usuario)" % UNIDAD)
 
 
 # ───────────────────────── Windows: lo que en Mac hace launchd ─────────────────────────
@@ -4919,6 +5105,124 @@ def cli_codigo():
     return 0
 
 
+def prompt_de_antes(servicio):
+    """Las instrucciones que el bot de antes llevaba en su código (SISTEMA = \"\"\"…\"\"\" en el .py de su servicio): lo que
+    sabía del negocio y de su trabajo que no está en la carpeta. "" si no se encuentran."""
+    r = subprocess.run(["systemctl", "--user", "show", "-p", "ExecStart", "--value", servicio], capture_output=True, text=True)
+    py = next((x for x in re.findall(r"[^\s;=]+\.py", r.stdout) if os.path.isfile(x)), "")
+    try:
+        with open(py, encoding="utf-8") as f:
+            m = re.search(r'^SISTEMA = """(.*?)"""', f.read(), re.S | re.M)
+    except OSError:
+        return ""
+    if not m:
+        return ""
+    t = m.group(1).replace("\\\n", "").replace("%(baja)s", "2000 MB").replace("%(sube)s", "2000 MB")
+    return re.sub(r"%%", "%", t).strip()
+
+
+def cli_adoptar(args):
+    """taller.py adoptar <su .env> <su carpeta> [--dueno "Iván Isaacs"] [--negocio "Umbral Sur"] [--servicio umbralsur-bot]
+    Un Rubén de antes de El Taller (un bot hecho a mano, como el de Umbral Sur: <PREFIJO>_TG_TOKEN, _TG_PERMITIDOS, _TG_LOCAL,
+    _MOTOR, _NOMBRE en su .env) pasa a ser este Rubén, sin tocar su código: el mismo bot, sus mismos dueños y grupos, su
+    misma carpeta (se queda donde está) y su memoria, sus cuentas (claude.env y su CODEX_HOME). Desde ahí se actualiza
+    solo y sabe lo que sabe El Taller (otro Rubén, por ejemplo). Con --servicio apaga el de antes y enciende este
+    (systemd del usuario); para volver: systemctl --user disable --now eltaller && systemctl --user enable --now <ese>."""
+    opc, pos, i = {}, [], 0
+    while i < len(args):
+        if args[i].startswith("--"):
+            opc[args[i][2:]] = args[i + 1] if i + 1 < len(args) else ""
+            i += 2
+        else:
+            pos.append(args[i])
+            i += 1
+    if len(pos) < 2 or not os.path.isfile(os.path.expanduser(pos[0])) or not os.path.isdir(os.path.expanduser(pos[1])):
+        print(cli_adoptar.__doc__, file=sys.stderr)
+        return 2
+    env_viejo, d = os.path.realpath(os.path.expanduser(pos[0])), os.path.realpath(os.path.expanduser(pos[1]))
+    viejo = {}
+    with open(env_viejo, encoding="utf-8") as f:
+        for linea in f:
+            k, _, v = linea.strip().partition("=")
+            if k and not k.startswith("#"):
+                viejo[re.sub(r"^[A-Z0-9]+_(?=TG_|MOTOR|NOMBRE|CODEX_HOME)", "", k)] = v.strip()
+    if not viejo.get("TG_TOKEN"):
+        print("En %s no hay un *_TG_TOKEN: no es un bot que sepa adoptar." % env_viejo, file=sys.stderr)
+        return 1
+    entorno, dir_viejo = {}, os.path.dirname(env_viejo)
+    if viejo.get("TG_LOCAL"):  # su servidor de Telegram propio (videos de hasta 2 GB): sigue igual
+        entorno.update(TALLER_TG_API=viejo["TG_LOCAL"].rstrip("/"), TALLER_TG_LOCAL="1")
+    try:  # la sesión de Claude de un servidor sin navegador
+        with open(os.path.join(dir_viejo, "claude.env"), encoding="utf-8") as f:
+            entorno.update(l.strip().split("=", 1) for l in f if l.startswith("CLAUDE_CODE_OAUTH_TOKEN="))
+    except OSError:
+        pass
+    codex_home = os.path.expanduser(viejo.get("CODEX_HOME") or "")
+    if not codex_home:
+        codex_home = next((os.path.join(dir_viejo, x) for x in sorted(os.listdir(dir_viejo)) if x.startswith("codex-")
+                           and os.path.isdir(os.path.join(dir_viejo, x))), "")
+    if codex_home and os.path.isdir(codex_home):  # su ChatGPT (Codex), con el que ya trabajaba
+        entorno["CODEX_HOME"] = codex_home
+    for k, v in entorno.items():
+        os.environ.setdefault(k, v)
+    telegram.configurar()
+    try:
+        b = telegram.yo(viejo["TG_TOKEN"])
+    except telegram.Error as e:
+        print("Telegram no reconoce ese bot: %s" % e, file=sys.stderr)
+        return 1
+    duenos, nombres = [], {}
+    for x in (viejo.get("TG_PERMITIDOS") or "").split(","):
+        i_, _, n = x.strip().partition(":")
+        if i_.strip():
+            duenos.append(i_.strip())
+            nombres[i_.strip()] = n.strip() or i_.strip()
+    dueno = opc.get("dueno") or ""
+    duenos.sort(key=lambda i_: 0 if dueno and nombres[i_].split()[0].lower() == dueno.split()[0].lower() else 1)  # el dueño, primero
+    offset = 0
+    for x in sorted(os.listdir(dir_viejo)):  # por dónde iba (que no conteste de nuevo lo que ya contestó)
+        if x.endswith("-bot.json"):
+            try:
+                with open(os.path.join(dir_viejo, x), encoding="utf-8") as f:
+                    offset = max(offset, int(json.load(f).get("offset") or 0))
+            except (OSError, ValueError, TypeError):
+                pass
+    nombre = opc.get("negocio") or os.path.basename(d)
+    neg = {"slug": slug(nombre), "nombre": nombre, "dueno": dueno or (nombres[duenos[0]] if duenos else "Dueño"), "carpeta": d,
+           "creado": time.strftime("%Y-%m-%d"), "adoptado": env_viejo}
+    if os.path.exists(os.path.join(d, "memoria.md")) and not os.path.isdir(os.path.join(d, "negocio")):
+        neg["memoria"] = "memoria.md"
+    if os.path.isdir(os.path.join(d, "telegram")):  # donde dejaba lo que le mandaban (fuera de git)
+        neg["entrada"] = "telegram"
+
+    def poner(c):
+        c["telegram"].update(token=viejo["TG_TOKEN"], bot=b.get("username", ""), nombre=b.get("first_name", ""), id=str(b.get("id", "")),
+                             offset=offset, verificado_en=ahora(), respondio_en=ahora(), error="", preparado="")
+        c["dueno"]["telegram"], c["dueno"]["nombres"] = duenos, nombres
+        c["negocio"] = neg
+        c.update(agente=(viejo.get("MOTOR") or "claude").lower(), encendido=True)
+    cambiar(poner)
+    ruta = os.path.join(PRIV_RAIZ, "entorno.env")
+    fd = os.open(ruta, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write("".join("%s=%s\n" % kv for kv in sorted(entorno.items())))
+    instrucciones(d)  # su AGENTS.md, para cualquier IA (Claude lo lee por CLAUDE.md)
+    evento("Adopté a @%s (%s): ahora es este Rubén" % (b.get("username", ""), env_viejo))
+    print("✓ @%s es este Rubén: %s, en %s · dueños: %s · offset %d · su IA: %s%s" % (
+        b.get("username", ""), nombre, d, ", ".join(nombres[x] for x in duenos), offset, cargar()["agente"],
+        " · su servidor de Telegram: " + entorno["TALLER_TG_API"] if entorno.get("TALLER_TG_API") else ""))
+    if opc.get("servicio"):
+        antes = prompt_de_antes(opc["servicio"])
+        if antes:  # lo que su bot de antes sabía y no está en su carpeta (cómo publicar, dónde están sus llaves…)
+            with open(os.path.join(PRIV, "antes.md"), "w", encoding="utf-8") as f:
+                f.write(antes)
+            print("✓ Lo que sabía su bot de antes: %d letras, en %s" % (len(antes), os.path.join(PRIV, "antes.md")))
+        subprocess.run(["systemctl", "--user", "disable", "--now", opc["servicio"]], capture_output=True)
+        print("✓ Apagué %s (el de antes)" % opc["servicio"])
+        arranque_linux()
+    return 0
+
+
 def cli(args):
     orden = args[0]
     if orden == "estado":
@@ -4992,12 +5296,15 @@ def cli(args):
         cambiar(lambda c: c.update(proyectos=sorted(set((c.get("proyectos") or []) + [ruta]))))
         print("Ruben puede trabajar en: %s" % ", ".join(proyectos(cargar())))
         return 0
+    if orden == "adoptar":
+        return cli_adoptar(args[1:])
     print("Comandos: estado · ruben · whatsapp · pasarela · codigo · encender · apagar · proyecto <carpeta> · sistema <carpeta> · "
           "sitio <carpeta> <url> · navegador · verificacion", file=sys.stderr)
     return 2
 
 
 ORDENES = ("estado", "ruben", "whatsapp", "pasarela", "codigo", "verificacion", "encender", "apagar", "proyecto", "sistema", "sitio", "navegador",
+           "adoptar",
            "ayuda")
 
 
