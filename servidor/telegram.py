@@ -62,15 +62,49 @@ def yo(token):
 
 def novedades(token, offset, espera=25):
     """Los mensajes nuevos desde offset (espera hasta `espera` segundos si no hay nada)."""
-    return llamar(token, "getUpdates", {"offset": offset, "timeout": espera, "allowed_updates": ["message"]},
+    return llamar(token, "getUpdates", {"offset": offset, "timeout": espera, "allowed_updates": ["message", "managed_bot"]},
                   timeout=espera + 15) or []
+
+
+# ── otro Rubén: el dueño crea un bot nuevo desde el chat de este (Telegram «managed bots», Bot API 9.6) ──
+def preparar(token, comandos):
+    """Que este bot pueda crear otros (can_manage_bots: sin pasar por BotFather) y su menú de comandos."""
+    llamar(token, "setMySettings", {"can_manage_bots": True}, timeout=15)
+    llamar(token, "setMyCommands", {"commands": [{"command": k, "description": v} for k, v in comandos]}, timeout=15)
+
+
+def pedir_bot(token, chat, texto, etiqueta, nombre, usuario):
+    """Un botón grande abajo del chat: al tocarlo, Telegram le muestra al dueño el bot nuevo con su nombre y su @ ya
+    escritos; confirma y nace (manejado por este bot, que recibe su token)."""
+    llamar(token, "sendMessage", {"chat_id": chat, "text": negritas(texto), "parse_mode": "HTML", "reply_markup": {
+        "keyboard": [[{"text": etiqueta, "request_managed_bot": {"request_id": 1, "suggested_name": nombre,
+                                                                 "suggested_username": usuario}}]],
+        "resize_keyboard": True, "one_time_keyboard": True}})
+
+
+def bot_nuevo(u):
+    """Un update que avisa que el dueño creó un bot manejado por este → {de, id, username, nombre}; si no, None.
+    Llega dos veces (el update managed_bot y el mensaje managed_bot_created): quien lo use, que lo cuente una."""
+    x = u.get("managed_bot")
+    if x:
+        de, b = x.get("user") or {}, x.get("bot") or {}
+    else:
+        m = u.get("message") or {}
+        de, b = m.get("from") or {}, (m.get("managed_bot_created") or {}).get("bot") or {}
+    if not b.get("id"):
+        return None
+    return {"de": str(de.get("id", "")), "id": int(b["id"]), "username": b.get("username", ""), "nombre": b.get("first_name", "")}
+
+
+def token_de(token, bot_id):
+    return llamar(token, "getManagedBotToken", {"user_id": int(bot_id)}, timeout=20)
 
 
 # lo que manda el dueño → lo que entiende taller.py: el mismo [audio]/[foto]/… que WhatsApp
 def mensaje(u):
     """Un update → {de, chat, privado, mid, id, texto, media, ts, nombre, start} o None si no es un mensaje."""
     m = u.get("message")
-    if not m:
+    if not m or m.get("managed_bot_created"):  # (el aviso de un bot nuevo no es un mensaje: lo ve bot_nuevo)
         return None
     de, chat = m.get("from") or {}, m.get("chat") or {}
     texto, media = m.get("text") or "", None
@@ -111,15 +145,17 @@ def negritas(texto):
     return re.sub(r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])", r"<b>\1</b>", t)
 
 
-def enviar(token, chat, texto):
+def enviar(token, chat, texto, sin_teclado=False):
+    """sin_teclado: saca el botón grande de abajo (el de crear otro Rubén), si quedó."""
+    extra = {"reply_markup": {"remove_keyboard": True}} if sin_teclado else {}
     for parte in partir(texto):
         try:
-            llamar(token, "sendMessage", {"chat_id": chat, "text": negritas(parte), "parse_mode": "HTML",
-                                          "link_preview_options": {"is_disabled": True}})
+            llamar(token, "sendMessage", dict({"chat_id": chat, "text": negritas(parte), "parse_mode": "HTML",
+                                               "link_preview_options": {"is_disabled": True}}, **extra))
         except Error as e:
             if "parse" not in str(e).lower():
                 raise
-            llamar(token, "sendMessage", {"chat_id": chat, "text": parte, "link_preview_options": {"is_disabled": True}})
+            llamar(token, "sendMessage", dict({"chat_id": chat, "text": parte, "link_preview_options": {"is_disabled": True}}, **extra))
 
 
 def reaccion(token, chat, message_id, emoji):
