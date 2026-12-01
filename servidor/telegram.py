@@ -143,7 +143,8 @@ def mensaje(u):
             "id": m.get("message_id"), "mid": "tg:%s:%s" % (chat.get("id"), m.get("message_id")), "texto": texto,
             "media": media, "ts": float(m.get("date") or 0) or None, "nombre": de.get("first_name") or "", "start": start,
             "nuevos": [str(x.get("id")) for x in m.get("new_chat_members") or []],
-            "responde_a": str(((m.get("reply_to_message") or {}).get("from") or {}).get("id", ""))}
+            "responde_a": str(((m.get("reply_to_message") or {}).get("from") or {}).get("id", "")),
+            "responde_texto": ((m.get("reply_to_message") or {}).get("text") or (m.get("reply_to_message") or {}).get("caption") or "")[:500]}
 
 
 def partir(texto, n=MAX_TEXTO):
@@ -163,9 +164,12 @@ def negritas(texto):
     return re.sub(r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])", r"<b>\1</b>", t)
 
 
-def enviar(token, chat, texto, sin_teclado=False):
-    """sin_teclado: saca el botón grande de abajo (el de crear otro Rubén), si quedó."""
+def enviar(token, chat, texto, sin_teclado=False, cita=None):
+    """sin_teclado: saca el botón grande de abajo (el de crear otro Rubén), si quedó. cita: el mensaje que responde
+    (en un grupo, para que se vea a cuál)."""
     extra = {"reply_markup": {"remove_keyboard": True}} if sin_teclado else {}
+    if cita:
+        extra["reply_parameters"] = {"message_id": int(cita), "allow_sending_without_reply": True}
     for parte in partir(texto):
         try:
             llamar(token, "sendMessage", dict({"chat_id": chat, "text": negritas(parte), "parse_mode": "HTML",
@@ -177,10 +181,10 @@ def enviar(token, chat, texto, sin_teclado=False):
 
 
 def reaccion(token, chat, message_id, emoji):
-    """👀 al tomar un mensaje, 👍 al responder (si falla, no importa)."""
+    """👀 apenas llega un mensaje, 👍 al responder; None la saca (no era para él). Si falla, no importa."""
     try:
         llamar(token, "setMessageReaction", {"chat_id": chat, "message_id": int(message_id),
-                                             "reaction": [{"type": "emoji", "emoji": emoji}]}, timeout=10)
+                                             "reaction": [{"type": "emoji", "emoji": emoji}] if emoji else []}, timeout=10)
     except (Error, ValueError, TypeError):
         pass
 

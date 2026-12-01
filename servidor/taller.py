@@ -2010,9 +2010,9 @@ def trabajador():
             continue
         juntos = juntar(juntos)
         por = {}
-        for x in juntos:
-            por.setdefault((x["canal"], x["a"], x["rol"]), []).append(x)
-        for (canal, a, rol), xs in por.items():
+        for x in juntos:  # (en un grupo, lo de cada uno es su propio turno: hablan varios, a veces entre ellos)
+            por.setdefault((x["canal"], x["a"], x["rol"], x.get("quien") or "" if es_grupo(x["a"]) else ""), []).append(x)
+        for (canal, a, rol, _), xs in por.items():
             abren = [x for x in xs if x.get("abre")]  # cada turno abierto con el PIN va solo: nunca se junta ni se reemplaza
             sistema = [x for x in xs if x["sistema"] and not x.get("abre")]
             normales = [x for x in xs if not x["sistema"]]
@@ -2192,8 +2192,7 @@ def atender(m):
         grupo = m["canal"] == "telegram" and es_grupo(m["a"])
 
         def lo_vio():
-            if m["canal"] == "telegram":  # 👀: lo vio; "escribiendo…" mientras trabaja
-                tg_reaccion(c, m["partes"], "👀")
+            if m["canal"] == "telegram":  # (el 👀 salió apenas llegó: tg_llego) "escribiendo…" mientras trabaja
                 threading.Thread(target=tg_escribiendo, args=(c, m["a"], listo), daemon=True).start()
         if not grupo:  # (en un grupo, solo si es para él: lo decide la puerta)
             lo_vio()
@@ -2208,14 +2207,15 @@ def atender(m):
             h = hilo_de(c) if not (m.get("sistema") or m.get("abre") or pc or any(x.get("media") for x in m["partes"])) else None
             if h:  # un "gracias" o un "ok" no despierta a Ruben (lo que espera un sí o trae archivos, siempre lo despierta)
                 quien = m["partes"][-1].get("quien") or c["negocio"].get("dueno") or "El dueño"
-                accion, nuevo, tema = h.puerta(chat_hilo(m["a"]), quien, texto, grupo=grupo)
+                a_la_ia = A_LA_IA in texto or ("@" + (c["telegram"].get("bot") or "?")).lower() in texto.lower()
+                accion, nuevo, tema = h.puerta(chat_hilo(m["a"]), quien, texto, grupo=grupo, a_la_ia=a_la_ia)
                 if accion != "responder":
                     listo.set()
                     evento("%s escribió «%s»: %s" % (quien, re.sub(r"\s+", " ", texto)[:60], "no era para Ruben" if accion == "ignorar"
                                                      else "no hace falta despertar a Ruben"))
                     tarea_estado(m["ids"], "lista", respuesta="(no era para Ruben)" if accion == "ignorar" else "(acuse, sin IA)")
-                    if m["canal"] == "telegram" and accion == "acusar":
-                        tg_reaccion(c, m["partes"], "👍")
+                    if m["canal"] == "telegram":  # un «ok»: 👍; lo que no era para él: se le saca el 👀
+                        tg_reaccion(c, m["partes"], "👍" if accion == "acusar" else None)
                     return
                 tramo = (nuevo, tema)
             if en_descanso(c) and not m.get("sistema"):
@@ -2255,10 +2255,13 @@ def atender(m):
                 respuesta = (respuesta + "\n\n" if respuesta else "") + "Para hacerlo, respóndeme *sí*."
             evento("Ruben pide el sí del dueño para: %s" % accion)
         listo.set()
-        if respuesta:
+        if respuesta and grupo:  # en un grupo, citando el mensaje que responde (hablan varios)
+            mm = re.match(r"^tg:-?\d+:(\d+)$", m["partes"][-1].get("mid") or "")
+            telegram.enviar(cargar()["telegram"]["token"], m["a"], respuesta, cita=mm.group(1) if mm else None)
+        elif respuesta:
             enviar(cargar(), m["canal"], m["a"], respuesta)
-        if m["canal"] == "telegram" and (respuesta or not grupo):
-            tg_reaccion(c, m["partes"], "👍")
+        if m["canal"] == "telegram":
+            tg_reaccion(c, m["partes"], "👍" if respuesta or not grupo else None)
         if otro:
             respuesta += "\n\n" + pedir_otro_ruben(cargar(), m, otro[-1])
         for ruta in archivos:  # después del texto, cada uno solo; si uno no sale, se le dice por qué
@@ -2985,7 +2988,8 @@ def tg_grupo(x):
         return
     if x["titulo"] and (c["telegram"].get("grupos") or {}).get(x["chat"]) != x["titulo"]:
         cambiar(lambda c2: c2["telegram"].setdefault("grupos", {}).update({x["chat"]: x["titulo"]}))
-    texto = x["texto"]
+    telegram.reaccion(c["telegram"]["token"], x["chat"], x["id"], "👀")  # apenas llega (si no era para él, se saca)
+    texto = con_respuesta(c, x)
     if re.match(r"^/otroruben(@\w+)?\s*$", texto.strip()):
         texto = "Quiero crear otro Rubén (/otroruben)."
     quien = nombre_de(c, x["de"], x["nombre"])
@@ -2993,6 +2997,18 @@ def tg_grupo(x):
     if c["encendido"]:
         encolar("telegram", x["chat"], "dueno", x["mid"], texto, dict(x["media"], canal="telegram") if x["media"] else None,
                 ts=x["ts"], quien=quien)
+
+
+A_LA_IA = "(respondiendo a tu mensaje"  # lo marca con_respuesta: la puerta deja pasar siempre lo que le responde a él
+
+
+def con_respuesta(c, x):
+    """Si responde a un mensaje, cuál (al final, como hacía el Pato de antes); si le responde a él, la marca A_LA_IA."""
+    t = x["texto"]
+    if x.get("responde_texto"):
+        suyo = x.get("responde_a") and x["responde_a"] == c["telegram"].get("id")
+        t += "\n%s: «%s»)" % (A_LA_IA if suyo else "(respondiendo a", x["responde_texto"])
+    return t
 
 
 def tg_llego(x):
@@ -3025,7 +3041,10 @@ def tg_llego(x):
         return
     elif x["start"] is not None:
         texto = "Hola"
-    elif re.match(r"^/otroruben(@\w+)?\s*$", texto.strip()):
+    elif es_dueno:
+        telegram.reaccion(c["telegram"]["token"], x["chat"], x["id"], "👀")  # apenas llega
+        texto = con_respuesta(c, x)
+    if es_dueno and x["start"] is None and re.match(r"^/otroruben(@\w+)?\s*$", texto.strip()):
         texto = "Quiero crear otro Rubén (/otroruben)."
     elif c.get("otro_ruben") and texto.strip() == boton_otro(c["otro_ruben"].get("nombre", "")):
         telegram.enviar(c["telegram"]["token"], x["chat"], "Tu Telegram no abrió la ventanita. Toca aquí y confirma: %s"
