@@ -280,12 +280,45 @@ def carpeta(c=None):
 
 
 def _plantillas():
-    """CLAUDE.md del servidor + negocio/*.md de El Taller (instalado: ./plantilla; en el repo: ../plantilla)."""
-    claude = os.path.join(AQUI, "plantilla", "CLAUDE.md")
+    """AGENTS.md del servidor + negocio/*.md de El Taller (instalado: ./plantilla; en el repo: ../plantilla)."""
+    agents = os.path.join(AQUI, "plantilla", "AGENTS.md")
     for d in (os.path.join(AQUI, "plantilla", "negocio"), os.path.join(AQUI, "..", "plantilla", "negocio")):
         if os.path.isdir(d):
-            return claude, d
+            return agents, d
     raise RuntimeError("no encuentro la plantilla negocio/")
+
+
+# Claude Code lee CLAUDE.md y no AGENTS.md: ahí va solo esto, que lo importa (@AGENTS.md) y se lo dice a cualquier otra IA.
+APUNTE_CLAUDE = "@AGENTS.md\n\nLas instrucciones de este negocio están en AGENTS.md (sirven para cualquier IA). Léelo completo antes de hacer nada.\n"
+
+
+def instrucciones(cwd):
+    """Las instrucciones del negocio viven en AGENTS.md, para que sirvan con cualquier IA; CLAUDE.md solo lo importa.
+    Las carpetas de antes tenían todo en CLAUDE.md (y un AGENTS.md que mandaba a CLAUDE.md): aquí se dan vuelta, una vez.
+    Si los dos tienen contenido propio, no se toca nada."""
+    ag, cl = os.path.join(cwd, "AGENTS.md"), os.path.join(cwd, "CLAUDE.md")
+
+    def leer(r):
+        try:
+            with open(r, encoding="utf-8") as f:
+                return f.read()
+        except OSError:
+            return ""
+
+    def escribir(r, t):
+        with open(r + ".tmp", "w", encoding="utf-8", newline="\n") as f:
+            f.write(t)
+        os.replace(r + ".tmp", r)
+
+    a, c_ = leer(ag), leer(cl)
+    try:
+        if c_ and c_ != APUNTE_CLAUDE and (not a or "están en CLAUDE.md" in a):
+            escribir(ag, c_)
+            a, c_ = c_, ""
+        if a and not c_:
+            escribir(cl, APUNTE_CLAUDE)
+    except OSError as e:
+        evento("No pude ordenar AGENTS.md en %s: %s" % (cwd, e), "aviso")
 
 
 def crear_negocio(nombre, dueno, instagram, contexto):
@@ -299,10 +332,11 @@ def crear_negocio(nombre, dueno, instagram, contexto):
     def rellenar(t):
         return t.replace("{{NEGOCIO}}", nombre).replace("{{DUENO}}", dueno).replace("{{FECHA}}", hoy)
 
-    claude_md, neg = _plantillas()
+    agents_md, neg = _plantillas()
     os.makedirs(os.path.join(d, "negocio"), exist_ok=True)
+    instrucciones(d)  # una carpeta de antes: su CLAUDE.md pasa a AGENTS.md antes de que la plantilla lo cree vacío
     escritos = []
-    pares = [(claude_md, os.path.join(d, "CLAUDE.md"))]
+    pares = [(agents_md, os.path.join(d, "AGENTS.md"))]
     pares += [(os.path.join(neg, f), os.path.join(d, "negocio", f)) for f in sorted(os.listdir(neg)) if f.endswith(".md")]
     if os.path.isdir(os.path.join(neg, "material")):  # el footage del dueño: videos, fotos, su música
         os.makedirs(os.path.join(d, "negocio", "material"), exist_ok=True)
@@ -315,6 +349,7 @@ def crear_negocio(nombre, dueno, instagram, contexto):
         with open(dst, "w", encoding="utf-8") as f:
             f.write(t)
         escritos.append(dst)
+    instrucciones(d)  # el CLAUDE.md que importa AGENTS.md
     ctx = os.path.join(d, "negocio", "contexto-inicial.md")
     if contexto.strip() and not os.path.exists(ctx):
         with open(ctx, "w", encoding="utf-8") as f:
@@ -1222,8 +1257,8 @@ def archivo_sistema(texto):
 
 def preparar_codex(cwd):
     """Fuera de la caja, antes de cada turno: la guardia como hook de Codex en la carpeta (.codex/hooks.json), la carpeta de
-    confianza en ~/.codex/config.toml (sin eso Codex no carga los hooks del proyecto) y un AGENTS.md que lo manda a CLAUDE.md
-    (Codex lee AGENTS.md; las instrucciones del negocio son las mismas para cualquier IA). Codex habla el mismo protocolo de
+    confianza en ~/.codex/config.toml (sin eso Codex no carga los hooks del proyecto). Las instrucciones del negocio las lee
+    de AGENTS.md, como cualquier IA (las ordena correr_agente). Codex habla el mismo protocolo de
     hooks que Claude Code (PreToolUse, Bash, salir con 2): guardia.py sirve tal cual (probado 2026-11-23, codex 0.171)."""
     cwd = os.path.realpath(cwd)
     cmd = py_cmd(os.path.join(AQUI, "guardia.py"))
@@ -1246,10 +1281,6 @@ def preparar_codex(cwd):
         os.makedirs(CODEX_HOME, exist_ok=True)
         with open(conf, "a", encoding="utf-8") as f:
             f.write(("\n" if t and not t.endswith("\n") else "") + '\n%s\ntrust_level = "trusted"\n' % cab)
-    ag = os.path.join(cwd, "AGENTS.md")
-    if os.path.exists(os.path.join(cwd, "CLAUDE.md")) and not os.path.exists(ag):
-        with open(ag, "w", encoding="utf-8") as f:
-            f.write("Las instrucciones de este negocio están en CLAUDE.md (sirven para cualquier IA). Léelo completo antes de hacer nada.\n")
 
 
 def agente_codex(c, p):
@@ -1319,7 +1350,7 @@ def agente_codex(c, p):
 def preparar_grok():
     """Fuera de la caja: la guardia como hook global de Grok Build (~/.grok/hooks: los de la carpeta necesitan que alguien
     confíe en ella a mano). Solo frena cuando la corre Rubén (ELTALLER_RUBEN=1): el Grok propio del dueño no cambia.
-    Grok lee CLAUDE.md y .claude/skills tal cual: las instrucciones del negocio son las mismas."""
+    Grok lee .claude/skills tal cual, y las instrucciones del negocio por AGENTS.md (o por CLAUDE.md, que lo importa)."""
     cmd = '[ "$ELTALLER_RUBEN" = 1 ] || exit 0; exec %s' % py_cmd(os.path.join(AQUI, "guardia.py"))
     hooks = json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": cmd, "timeout": 10}]}]}}, indent=2) + "\n"
     p = os.path.join(GROK_HOME, "hooks", "eltaller-guardia.json")
@@ -1404,6 +1435,7 @@ def correr_agente(c, pedido):
     nombre = agente_de(c) or "claude"
     if nombre not in AGENTES:
         raise RuntimeError("No sé usar el agente %r (hay: %s)" % (nombre, ", ".join(AGENTES)))
+    instrucciones(pedido["cwd"])  # fuera de la caja: dentro, la carpeta no siempre se puede escribir
     return AGENTES[nombre](c, pedido)
 
 
@@ -4187,6 +4219,29 @@ def arranque_windows():
     print("PANEL http://localhost:%d" % PANEL_PORT)  # install.ps1 lee esta línea para abrir el panel donde quedó
 
 
+def despertar():
+    """--despertar (Windows): el acceso «Rubén» del escritorio y del menú Inicio. Si Rubén anda, abre su hoja; si no
+    (se cayó, o el vigilante está esperando para reintentar), lo levanta de nuevo y la abre apenas responde. Así, tocar a
+    Rubén lo despierta: Mati no necesita saber nada más."""
+    def responde(puerto):
+        try:
+            urllib.request.urlopen("http://127.0.0.1:%d/" % puerto, timeout=5).close()
+            return True
+        except urllib.error.HTTPError:
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+    puerto = int(_puertos().get("panel") or PANEL_PORT)
+    if not responde(puerto):
+        arranque_windows()
+        puerto = int(_puertos().get("panel") or PANEL_PORT)
+        for _ in range(60):
+            if responde(puerto):
+                break
+            time.sleep(1)
+    os.startfile("http://localhost:%d/" % puerto)
+
+
 def vigilar():
     """--vigilar (Windows): corre el servidor y lo levanta de nuevo si se cae. Si ya hay otro vigilante, no hace nada."""
     os.makedirs(PRIV, exist_ok=True)
@@ -4545,6 +4600,8 @@ def main():
         return arranque()
     if "--vigilar" in sys.argv:
         return vigilar()
+    if "--despertar" in sys.argv:
+        return despertar()
     if len(sys.argv) > 1 and sys.argv[1] in ORDENES:
         sys.exit(cli(sys.argv[1:]))
     os.makedirs(PRIV, mode=0o700, exist_ok=True)
