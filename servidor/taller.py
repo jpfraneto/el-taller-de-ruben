@@ -81,6 +81,9 @@ def _entorno():
 _entorno()
 RUBENES = os.path.join(PRIV_RAIZ, "rubenes.json")  # los Rubén de este computador: el primero y los que se agregaron
 GIT_WIN = os.path.join(BASE, ".git-win")  # Windows: el Git portátil que deja install.ps1 (Claude Code necesita su bash)
+GIT_MAC = os.path.join(BASE, ".git-mac")  # Mac sin las herramientas de Apple: un git liviano (instalar_git_mac), sin su ventana
+if sys.platform == "darwin":  # primero que /usr/bin/git: sin las herramientas, ese es de mentira y abre la ventana de Apple
+    os.environ["PATH"] = os.pathsep.join([os.path.join(GIT_MAC, "bin"), os.environ.get("PATH", "")])
 
 if WIN:  # Windows (2026-12-01, el computador de Mati). Lo que en Mac viene solo:
     class _SinVentana(subprocess.Popen):  # cada programa que corre Rubén (git, claude…) abría una ventana negra
@@ -1019,6 +1022,7 @@ def perfil_aislamiento(c=None, abre=False, confirmado=False):
     herramientas = [en(".claude"), en(".local"), en(".cache"), en(".npm"), en(".bun"), en(".wrangler"), en(".nvm"),
                     en("Library", "Caches"), en("Library", "Keychains"), os.path.realpath(AQUI),
                     os.path.realpath(os.path.join(AQUI, "..", ".python")), os.path.realpath(os.path.join(AQUI, "..", ".reels")),
+                    os.path.realpath(GIT_MAC),
                     en(".config", "git"), en(".gitconfig"), en(".claude.json"), os.path.realpath(CODEX_HOME),
                     os.path.realpath(NAVEGADOR), os.path.realpath(CHICO)]
     credenciales = [en("Library", "Preferences", ".wrangler"), en(".config", ".wrangler")]
@@ -1078,6 +1082,7 @@ def caja_linux(c, cwd=None, abre=False, confirmado=False):
     lee = ([sis] if sis else []) + [en(".claude"), en(".claude.json"), en(".local"), en(".cache"), en(".npm"), en(".bun"),
                                     en(".nvm"), en(".config", "git"), en(".gitconfig"), os.path.realpath(AQUI), os.path.realpath(CODEX_HOME),
                                     os.path.realpath(os.path.join(AQUI, "..", ".python")), os.path.realpath(os.path.join(AQUI, "..", ".reels")),
+                    os.path.realpath(GIT_MAC),
                                     os.path.realpath(CHICO)]
     escribe = neg + proyectos(c) + ([sis] if abre and sis else []) + [
         en(".claude"), en(".claude.json"), en(".local", "state"), en(".cache"), en(".npm"), en(".bun"), os.path.realpath(CODEX_HOME),
@@ -1527,9 +1532,8 @@ def pensar(c, mensaje, confirmado=False, abre=False, tramo=None):
             maestro += ("\n## El historial\nEste computador todavía no guarda el historial de los cambios (falta git): si algo "
                         "se pisa, no hay cómo volver atrás. Antes de cambiar algo grande (su página, muchos archivos), guarda una "
                         "copia de cómo estaba y díselo una vez, en una frase: para que se guarde todo, %s.\n") % (
-                            "en el computador hay que aceptar la ventana de Apple que instala sus herramientas (si no "
-                            "apareció, que corra de nuevo la línea de turuben.cl)" if sys.platform == "darwin" else
-                            "hay que correr de nuevo la línea de instalación de turuben.cl")
+                            "en el panel de El Taller hay que apretar «Activar» en el historial, o correr de nuevo la línea "
+                            "de turuben.cl" if sys.platform == "darwin" else "hay que correr de nuevo la línea de instalación de turuben.cl")
         if WIN:
             maestro += ("\n## Este computador\nEs un Windows. Tus comandos corren en el bash de Git (rutas con /, como "
                         "C:/Users/…); Python es `%s`.\n") % py_cmd()
@@ -3340,17 +3344,94 @@ def ias(c):
     return {"elegida": ag, "lista": lista, "lista_ok": any(x["id"] == ag and x.get("sesion") for x in lista)}
 
 
-def herramientas_apple():
+# El git liviano para Mac (2026-12-02): en vez de la ventana de Apple (sus herramientas pesan más de 1 GB y asustan), el git de
+# conda-forge con lo justo para el historial, en ~/ElTaller/.git-mac. Lo instala micromamba (que reubica y vuelve a firmar
+# los binarios) y después se borra. Cada pieza con su sha256. Sin curl ni perl: no sube a GitHub (eso pide el git completo).
+_CF = "https://conda.anaconda.org/conda-forge/"
+GIT_MAC_PIEZAS = {
+    "osx-arm64": (_CF + "osx-arm64/micromamba-2.10.0-0.tar.bz2", "acef4eaab19ec2174ad5a449e5aad981ca326270db819502ff096a92fc31caa6", [
+        "git-2.56.1-pl5440h9d5d2b8_1.conda#631fbd138a5358f073f0de4b040c8a56924f05140aadf858140f8b5f7ea9b934",
+        "pcre2-10.49-he63d830_0.conda#f43b18fac9436fbd6c34e7d37cbf9db5c689beb90488d54326032ceb59e8905a",
+        "libzlib-1.3.2-h8088a28_3.conda#a18fa5d5bac452401459f966cf0d872224e8080c4ff93c77e168d43ab42ef9d7",
+        "libiconv-1.18-he4c29f2_3.conda#689a14968267f2f97c07112fca5636e7d756036b9aee969911267c20bd3eea1f",
+        "libintl-1.0-hae62183_1.conda#50cd23514846dd057c5d3d4f38e29a7948909e51b3b53b99fe4b8a541971edb0",
+        "bzip2-1.0.8-h4e30115_10.conda#8ec22f0ba25cbfc2e64d70cf29459eccd7ffdf6436f6a6ff15bbfef799f7d4f6"]),
+    "osx-64": (_CF + "osx-64/micromamba-2.10.0-0.tar.bz2", "17b20c4271d65c030a5c86788f5ca86eb575187209f626edabdb8c6a875c6838", [
+        "git-2.56.1-pl5440h688c81c_1.conda#3e02118450a995bb32dd1d06ce77580724b9e4e50bc47f9113ca13ce50f7acaf",
+        "pcre2-10.49-h31793e3_0.conda#2937e932b0de85d38990dd10fa163a8b9c0ae552310c89f27252afcd34115d63",
+        "libzlib-1.3.2-hbb4bfdb_3.conda#b2dba286dd6632292b12296e761193b5ef9fb0eaeecaa481f5ba9af72c0c18e1",
+        "libiconv-1.18-h4ae439b_3.conda#2389e03a58ed0f5e8f2469eb4d4ba80d0af378b38854ae5eee65e5b641244082",
+        "libintl-1.0-h98e67c8_1.conda#fe38477e0ffc81b4d5c0c53afd43d8c5feedeee8d9cd132643c87529964f4756",
+        "bzip2-1.0.8-h374f1ed_10.conda#4ed83961876dc8844a6f0df49c07b408efbaea275ffb0b37133e24c006990b3a"]),
+}
+# Lo que no hace falta para guardar y deshacer: documentación, idiomas, las ventanas (gitk, git-gui), perl, red y servidores
+GIT_MAC_SOBRA = ["conda-meta", "include", "man", "share/doc", "share/man", "share/locale", "share/gitweb", "share/git-gui",
+                 "share/gitk", "share/perl5", "share/bash-completion", "lib/pkgconfig", "bin/gitk", "bin/git-cvsserver", "bin/scalar",
+                 "bin/pcre2grep", "bin/pcre2test", "bin/pcre2-config"] + ["libexec/git-core/" + x for x in (
+                     "git-daemon", "git-http-backend", "git-http-fetch", "git-http-push", "git-imap-send", "git-remote-http",
+                     "git-remote-https", "git-remote-ftp", "git-remote-ftps", "git-shell", "git-gui", "git-gui--askpass", "git-citool",
+                     "gitk", "git-p4", "git-cvsserver", "git-cvsimport", "git-cvsexportcommit", "git-archimport", "git-svn",
+                     "git-send-email", "git-instaweb", "scalar")]
+
+
+_git_mac = threading.Lock()
+
+
+def instalar_git_mac():
+    """Mac sin git: el git liviano en ~/ElTaller/.git-mac (unos 24 MB de descarga), sin ventana ni clave. Nada si ya hay git."""
     if sys.platform != "darwin":
         raise RuntimeError("Solo en Mac")
-    subprocess.run(["xcode-select", "--install"], capture_output=True)  # abre la ventana de Apple
-    for _ in range(180):  # hasta 30 minutos esperando que termine
+    with _git_mac:  # el botón del panel y el arranque no instalan a la vez
         if git_ok():
-            evento("Herramientas de Apple instaladas: el historial funciona")
-            empezar_historial()
-            return "Listo"
-        time.sleep(10)
-    raise RuntimeError("Todavía no terminan de instalarse")
+            return "Ya estaba"
+        return _instalar_git_mac()
+
+
+def _instalar_git_mac():
+    import glob
+    import platform
+    import tarfile
+    import tempfile
+    sub = "osx-arm64" if platform.machine() == "arm64" or subprocess.run(
+        ["sysctl", "-n", "hw.optional.arm64"], capture_output=True, text=True).stdout.strip() == "1" else "osx-64"
+    url, sha, paquetes = GIT_MAC_PIEZAS[sub]
+    with tempfile.TemporaryDirectory() as tmp:
+        _bajar_verificado(url, os.path.join(tmp, "mm.tar.bz2"), sha)
+        with tarfile.open(os.path.join(tmp, "mm.tar.bz2")) as t:
+            t.extractall(tmp, members=[t.getmember("bin/micromamba")], filter="data")
+        mm = os.path.join(tmp, "bin", "micromamba")
+        os.chmod(mm, 0o755)
+        with open(os.path.join(tmp, "git.txt"), "w") as f:
+            f.write("@EXPLICIT\n" + "".join("%s%s/%s\n" % (_CF, sub, x) for x in paquetes))
+        shutil.rmtree(GIT_MAC, ignore_errors=True)
+        r = subprocess.run([mm, "create", "-y", "-q", "--no-rc", "--always-copy", "-p", GIT_MAC, "-f", os.path.join(tmp, "git.txt")],
+                           env=dict(os.environ, MAMBA_ROOT_PREFIX=os.path.join(tmp, "raiz"), CONDA_PKGS_DIRS=os.path.join(tmp, "pkgs"),
+                                    HOME=tmp),  # todo lo suyo (caché, ~/.conda) queda en tmp y se borra
+                           capture_output=True, text=True,
+                           timeout=1800, stdin=subprocess.DEVNULL)
+        if r.returncode != 0:
+            shutil.rmtree(GIT_MAC, ignore_errors=True)
+            raise RuntimeError("No pude instalar git: %s" % ((r.stderr or r.stdout).strip().splitlines() or ["sin detalle"])[-1])
+    for x in GIT_MAC_SOBRA:
+        p = os.path.join(GIT_MAC, x)
+        if os.path.isdir(p) and not os.path.islink(p):
+            shutil.rmtree(p, ignore_errors=True)
+        elif os.path.lexists(p):
+            os.remove(p)
+    for x in glob.glob(os.path.join(GIT_MAC, "bin", "bz*")) + glob.glob(os.path.join(GIT_MAC, "bin", "bunzip2")) + \
+            glob.glob(os.path.join(GIT_MAC, "lib", "*.a")):
+        os.remove(x)
+    _cache.pop("git", None)
+    if not git_ok():
+        shutil.rmtree(GIT_MAC, ignore_errors=True)
+        raise RuntimeError("git quedó instalado pero no responde")
+    evento("Git listo: el historial funciona (todo cambio se puede deshacer)")
+    empezar_historial()
+    return "Listo"
+
+
+def herramientas_apple():  # el botón «Activar» del panel (antes abría la ventana de Apple; se llama igual por compatibilidad)
+    return instalar_git_mac()
 
 
 def empezar_historial():
@@ -3367,9 +3448,9 @@ def empezar_historial():
 
 
 def esperar_historial():
-    """Al encender: si la carpeta del negocio no tiene historial, lo empieza apenas haya git. En un Mac, install.sh abre
-    la ventana de Apple que lo instala (unos minutos): se revisa cada 30 segundos durante 2 horas."""
-    for _ in range(240 if sys.platform == "darwin" else 1):
+    """Al encender: si la carpeta del negocio no tiene historial, lo empieza apenas haya git. En un Mac sin git (se actualizó
+    desde el panel, sin la línea), instala solo el git liviano; si no se puede (sin internet), lo intenta de nuevo en una hora."""
+    for _ in range(48 if sys.platform == "darwin" else 1):
         try:
             d = carpeta(cargar())
             if d and os.path.isdir(os.path.join(d, ".git")):
@@ -3377,10 +3458,12 @@ def esperar_historial():
             if git_ok():
                 empezar_historial()
                 return
+            if sys.platform == "darwin" and d:
+                instalar_git_mac()
+                return
         except Exception as e:  # noqa: BLE001
             evento("No pude empezar el historial: %s" % e, "aviso")
-            return
-        time.sleep(30)
+        time.sleep(3600)
 
 
 # ───────────────────────── el código: su espacio de El Taller → esta carpeta ─────────────────────────
@@ -3937,7 +4020,7 @@ def estado():
         paso("ia", "Tu IA" + (": " + elegida["nombre"] if elegida else ""), ia["lista_ok"],
              ("Sesión iniciada" if ia["lista_ok"] else "Falta entrar con tu cuenta") if elegida else "Falta elegir con qué IA trabaja Rubén"),
         paso("git", "El historial (para deshacer)", lento("git", git_ok) is True,
-             "Todo cambio en la memoria se puede deshacer" if lento("git", git_ok) is True else "Faltan las herramientas de Apple (git)"),
+             "Todo cambio en la memoria se puede deshacer" if lento("git", git_ok) is True else "Falta git"),
         paso("caja", "La caja de Claude", *lento("caja", chk_aislamiento)),
         paso("arranque", "Arranca solo", *lento("arranque", chk_arranque, 15)),
         paso("tunel", "La puerta a internet (túnel)", *(
@@ -4095,7 +4178,7 @@ def panel_datos(c, cl, solo, escuchando):
         falta.append({"id": "dueno", "t": "Háblale a Rubén por Telegram", "d": "Abre @elgalponderubenbot, toca «Compartir mi número» y mándale el código. Así sabe que eres tú." if es_ruben(c)
                       else "Mandas un código desde tu WhatsApp y Rubén sabe que eres tú.", "b": "Ver el código"})
     if n.get("slug") and not git and sys.platform == "darwin":
-        falta.append({"id": "apple", "t": "Activa el historial", "d": "Instala las herramientas de Apple: así todo cambio se puede deshacer. Se abre una ventana, aprietas Instalar.", "b": "Activar"})
+        falta.append({"id": "apple", "t": "Activa el historial", "d": "Un toque y Rubén guarda el historial: así todo cambio se puede deshacer. Es liviano, no abre ventanas.", "b": "Activar"})
     if n.get("slug") and not publico_listo(c):
         falta.append({"id": "publico", "t": "Dile a Rubén qué puede contarle a tus clientes", "d": "Precios, horarios, dónde estás. Sin esto, a tus clientes solo les dice que tú respondes.", "b": "Escribirlo"})
     dom = c["dominio"]
@@ -5299,6 +5382,13 @@ def cli(args):
         return cli_estado()
     if orden == "falta":
         return cli_falta()
+    if orden == "git":  # install.sh, en un Mac sin git: el git liviano
+        try:
+            print(instalar_git_mac())
+            return 0
+        except Exception as e:  # noqa: BLE001
+            print(e, file=sys.stderr)
+            return 1
     if orden == "whatsapp":
         return cli_whatsapp()
     if orden == "pasarela":
@@ -5375,7 +5465,7 @@ def cli(args):
     return 2
 
 
-ORDENES = ("estado", "falta", "ruben", "whatsapp", "pasarela", "codigo", "verificacion", "encender", "apagar", "proyecto", "sistema", "sitio", "navegador",
+ORDENES = ("estado", "falta", "git", "ruben", "whatsapp", "pasarela", "codigo", "verificacion", "encender", "apagar", "proyecto", "sistema", "sitio", "navegador",
            "adoptar",
            "ayuda")
 

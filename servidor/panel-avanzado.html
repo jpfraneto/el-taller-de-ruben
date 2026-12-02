@@ -256,7 +256,7 @@ const CUERPOS = {
   },
   claude: () => [pasos("Abre la app <b>Terminal</b> y pega:"), copiar(() => "curl -fsSL https://claude.ai/install.sh | bash"),
     pasos("Después entra con tu cuenta de Claude:"), copiar(() => "~/.local/bin/claude auth login")],
-  git: () => [pasos("En Terminal, pega esto y aprieta Instalar en la ventana de Apple (5-10 minutos):"), copiar(() => "xcode-select --install")],
+  git: () => [pasos("Un git liviano (unos 24 MB), sin ventanas ni clave: así todo cambio en la memoria se puede deshacer."), ...boton("Instalar git", "/api/apple", () => ({}))],
   caja: () => {
     const p = h("p", {}); p._upd = () => { p.textContent = E.servidor.find((x) => x.id === "caja").estado === "ok" ? "Claude trabaja sin pedir permiso, pero dentro de una caja: puede leer y escribir la memoria del negocio, y no puede ver las claves de este computador." : "Sin la caja, Claude podría leer las claves de Meta guardadas en este computador."; };
     return [p, ...boton("Activar la caja", "/api/caja", () => ({ activa: true }))];

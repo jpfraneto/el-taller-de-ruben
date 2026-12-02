@@ -42,18 +42,6 @@ main() {
   fi
   printf '  %s✓%s Python\n' "$V" "$R"
 
-  # Git: el historial del negocio (todo cambio se puede deshacer). En un Mac viene con las herramientas de Apple; si
-  # faltan, se abre su ventana para instalarlas y El Taller empieza el historial solo cuando terminan.
-  # (Sin las herramientas, /usr/bin/git es de mentira y correrlo abre esa misma ventana: por eso primero xcode-select.)
-  local g; g="$(command -v git || true)"
-  if [ -n "$g" ] && { [ "$g" != /usr/bin/git ] || xcode-select -p >/dev/null 2>&1; } && git --version >/dev/null 2>&1; then
-    printf '  %s✓%s Historial (para deshacer)\n' "$V" "$R"
-  else
-    xcode-select --install >/dev/null 2>&1 || true
-    printf '  %s!%s Historial: Apple abrió una ventana para instalar sus herramientas. Aprieta %sInstalar%s (tarda unos\n' "$B" "$R" "$B" "$R"
-    printf '    minutos). Si no ves la ventana, vuelve a correr esta línea. Rubén empieza a guardar todo apenas termine.\n'
-  fi
-
   # ¿Ya estaba? Entonces esto es una actualización
   local antes=0
   [ -f "$base/.servidor/taller.py" ] && antes=1
@@ -64,6 +52,14 @@ main() {
   mkdir -p "$base/.servidor"
   cp -R "$tmp/servidor/." "$base/.servidor/"
   printf '  %s✓%s El Taller\n' "$V" "$R"
+
+  # Git: el historial del negocio (todo cambio se puede deshacer). Si el Mac no lo tiene, El Taller baja un git liviano
+  # (unos 24 MB) a ~/ElTaller/.git-mac: sin la ventana de Apple, sin clave y sin tocar el resto del computador.
+  if "$py" "$base/.servidor/taller.py" git >/dev/null 2>"$tmp/git.err"; then
+    printf '  %s✓%s Historial (para deshacer)\n' "$V" "$R"
+  else
+    printf '  %s!%s Historial: todavía no (%s). Rubén lo vuelve a intentar solo.\n' "$B" "$R" "$(tail -1 "$tmp/git.err")"
+  fi
 
   # ¿Vino con código? (curl … | bash -s K7P2-QX9M): el panel lo toma y baja el negocio desde su espacio en El Taller
   local codigo="${1:-${TALLER_CODIGO:-}}"
