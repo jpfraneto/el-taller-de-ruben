@@ -1523,6 +1523,13 @@ def pensar(c, mensaje, confirmado=False, abre=False, tramo=None):
                 "En este turno el dueño la abrió con su PIN: puedes cambiarla." if abre else
                 "La puedes leer; cambiarla necesita su PIN (ver «Cuando quiere cambiar cómo funciona el sistema»)."))
         cor = carpeta_correo(c)
+        if lento("git", git_ok) is not True:
+            maestro += ("\n## El historial\nEste computador todavía no guarda el historial de los cambios (falta git): si algo "
+                        "se pisa, no hay cómo volver atrás. Antes de cambiar algo grande (su página, muchos archivos), guarda una "
+                        "copia de cómo estaba y díselo una vez, en una frase: para que se guarde todo, %s.\n") % (
+                            "en el computador hay que aceptar la ventana de Apple que instala sus herramientas (si no "
+                            "apareció, que corra de nuevo la línea de turuben.cl)" if sys.platform == "darwin" else
+                            "hay que correr de nuevo la línea de instalación de turuben.cl")
         if WIN:
             maestro += ("\n## Este computador\nEs un Windows. Tus comandos corren en el bash de Git (rutas con /, como "
                         "C:/Users/…); Python es `%s`.\n") % py_cmd()
@@ -1538,8 +1545,8 @@ def pensar(c, mensaje, confirmado=False, abre=False, tramo=None):
                 maestro += ("\n## Lo que ya sabías (las instrucciones de tu bot de antes, en este mismo negocio)\nAntes de El Taller, "
                             "aquí trabajaba un bot hecho a mano, y ahora eres tú: el mismo bot, el mismo chat y la misma carpeta. "
                             "Esto es lo que él sabía; sigue valiendo, salvo lo que diga otra cosa de arriba (los archivos y el "
-                            "formato van como dice El Taller). Los comandos /lista, /codex, /cloudflare y /dominio ya no existen: si los "
-                            "piden, hazlo tú a mano. Los links de Google Drive los bajas tú (gdown).\n\n" + f.read() + "\n")
+                            "formato van como dice El Taller). Los comandos con / de antes (como /lista, /vista, /codex o /dominio) ya no "
+                            "existen: si escribe uno, entiéndelo como un pedido y hazlo tú a mano. Los links de Google Drive los bajas tú (gdown).\n\n" + f.read() + "\n")
         except OSError:
             pass
         if os.path.exists(os.path.join(AQUI, "navegador.py")):
@@ -1633,7 +1640,7 @@ def oficio_y_hermanos(c):
             "- %s (@%s)%s" % (h["nombre"], h["bot"], ": " + h["oficio"] if h["oficio"] else "") for h in her)
     if c["telegram"].get("token") and (sys.platform == "darwin" or WIN or systemd_usuario()):
         out += ("\n## Otro Rubén\nEl dueño puede tener más de un Rubén, cada uno con su chat en Telegram y su oficio. Si te lo "
-                "pide (o escribe /otroruben), o si le serviría (te pide de todo y las conversaciones se le mezclan), ayúdalo:\n"
+                "pide, o si le serviría (te pide de todo y las conversaciones se le mezclan), ayúdalo:\n"
                 "- Entiende para qué es, con lo que ya sabes de él. Si no está claro, pregúntale en una frase.\n"
                 "- Decide si es **del mismo negocio** (otro oficio: las cuentas, las redes, los videos): trabaja en esta misma "
                 "carpeta y sabe lo mismo que tú. O si es **algo aparte** (un matrimonio, otro negocio, algo personal): nace "
@@ -2774,10 +2781,10 @@ def escuchar_telegram():
             continue
         if tg["token"] != token_:
             token_, espera = tg["token"], 2
-            if tg.get("preparado") != tg.get("id") and (sys.platform == "darwin" or WIN or systemd_usuario()):
+            if tg.get("preparado") != preparado(tg) and (sys.platform == "darwin" or WIN or systemd_usuario()):
                 try:
                     telegram.preparar(tg["token"], COMANDOS)
-                    cambiar(lambda c2: c2["telegram"].update(preparado=c2["telegram"].get("id")))
+                    cambiar(lambda c2: c2["telegram"].update(preparado=preparado(c2["telegram"])))
                 except telegram.Error as e:
                     evento("No pude dejar el bot listo para crear otros: %s" % e, "aviso")
         try:
@@ -2801,7 +2808,12 @@ def escuchar_telegram():
         cambiar(lambda c2, o=offset: c2["telegram"].update(offset=o, escuchando_en=time.time(), error=""))
 
 
-COMANDOS = [("otroruben", "Crear otro Rubén, con otro oficio")]
+COMANDOS = []  # sin comandos con /: el dueño pide todo escribiendo normal (JP, 2026-12-02; antes estaba /otroruben)
+
+
+def preparado(tg):
+    """La marca de un bot ya preparado: con «/2», los que tenían el menú de comandos se vuelven a preparar (y lo pierden)."""
+    return "%s/2" % tg.get("id")
 _lock_hijos = threading.Lock()
 
 
@@ -2824,7 +2836,7 @@ def pedir_otro_ruben(c, m, linea):
     o = {"nombre": nombre, "mismo": not partes[1].lower().startswith("apart"), "texto": partes[2][:400],
          "pregunta": partes[3][:300], "creado": time.time(), "chat": m["a"]}
     if m["canal"] != "telegram" or not c["telegram"].get("token"):
-        texto = "Otro Rubén se crea desde Telegram: escríbeme /otroruben por allá y te pongo el botón."
+        texto = "Otro Rubén se crea desde Telegram: pídemelo por allá y te pongo el botón."
         enviar(c, m["canal"], m["a"], texto)
         return texto
     if not (sys.platform == "darwin" or WIN or systemd_usuario()):
@@ -2940,7 +2952,7 @@ def aplicar_semilla():
             telegram.llamar(tok, "setMyDescription", {"description": "Soy %s, uno de tus Rubén: trabajo en tu computador. "
                                                                      "Toca Iniciar para hablarme." % o["nombre"]}, timeout=15)
             telegram.preparar(tok, COMANDOS)
-            cambiar(lambda c2: c2["telegram"].update(preparado=c2["telegram"]["id"]))
+            cambiar(lambda c2: c2["telegram"].update(preparado=preparado(c2["telegram"])))
         except telegram.Error:
             pass
         saludo = saludo_hijo(o)
@@ -3335,15 +3347,40 @@ def herramientas_apple():
     for _ in range(180):  # hasta 30 minutos esperando que termine
         if git_ok():
             evento("Herramientas de Apple instaladas: el historial funciona")
-            c = cargar()
-            d = carpeta(c)
-            if d and not os.path.isdir(os.path.join(d, ".git")):
-                subprocess.run(GIT + ["init", "-q"], cwd=d)
-                subprocess.run(GIT + ["add", "-A"], cwd=d)
-                subprocess.run(GIT + ["-c", "user.name=El Taller", "-c", "user.email=taller@eltaller.local", "commit", "-q", "-m", "El historial empieza"], cwd=d)
+            empezar_historial()
             return "Listo"
         time.sleep(10)
     raise RuntimeError("Todavía no terminan de instalarse")
+
+
+def empezar_historial():
+    """Con git en el computador, la carpeta del negocio guarda su historial (para deshacer). Nada si ya lo tenía."""
+    d = carpeta(cargar())
+    if not d or os.path.isdir(os.path.join(d, ".git")) or not git_ok():
+        return False
+    subprocess.run(GIT + ["init", "-q"], cwd=d)
+    subprocess.run(GIT + ["add", "-A"], cwd=d)
+    subprocess.run(GIT + ["-c", "user.name=El Taller", "-c", "user.email=taller@eltaller.local", "commit", "-q", "-m",
+                          "El historial empieza"], cwd=d, stdout=subprocess.DEVNULL)
+    evento("El historial de tu negocio empezó: todo cambio se puede deshacer")
+    return True
+
+
+def esperar_historial():
+    """Al encender: si la carpeta del negocio no tiene historial, lo empieza apenas haya git. En un Mac, install.sh abre
+    la ventana de Apple que lo instala (unos minutos): se revisa cada 30 segundos durante 2 horas."""
+    for _ in range(240 if sys.platform == "darwin" else 1):
+        try:
+            d = carpeta(cargar())
+            if d and os.path.isdir(os.path.join(d, ".git")):
+                return
+            if git_ok():
+                empezar_historial()
+                return
+        except Exception as e:  # noqa: BLE001
+            evento("No pude empezar el historial: %s" % e, "aviso")
+            return
+        time.sleep(30)
 
 
 # ───────────────────────── el código: su espacio de El Taller → esta carpeta ─────────────────────────
@@ -5242,10 +5279,26 @@ def cli_adoptar(args):
     return 0
 
 
+def cli_falta():
+    """Para install.sh al actualizar: lo que todavía hay que hacer en el panel (su IA, su negocio), una línea por cosa.
+    Sin nada que hacer, no dice nada y sale con 0: «Tu Rubén se actualizó», sin abrir el panel."""
+    c = cargar()
+    falta = []
+    if not ias(c)["lista_ok"]:
+        falta.append("elegir tu IA y entrar con tu cuenta")
+    if not c["negocio"].get("slug"):
+        falta.append("contarle de tu negocio")
+    for x in falta:
+        print(x)
+    return 1 if falta else 0
+
+
 def cli(args):
     orden = args[0]
     if orden == "estado":
         return cli_estado()
+    if orden == "falta":
+        return cli_falta()
     if orden == "whatsapp":
         return cli_whatsapp()
     if orden == "pasarela":
@@ -5322,7 +5375,7 @@ def cli(args):
     return 2
 
 
-ORDENES = ("estado", "ruben", "whatsapp", "pasarela", "codigo", "verificacion", "encender", "apagar", "proyecto", "sistema", "sitio", "navegador",
+ORDENES = ("estado", "falta", "ruben", "whatsapp", "pasarela", "codigo", "verificacion", "encender", "apagar", "proyecto", "sistema", "sitio", "navegador",
            "adoptar",
            "ayuda")
 
@@ -5367,7 +5420,7 @@ def main():
     if CON_PANEL:
         anotar_puertos()  # los otros Rubén del computador saben dónde está este
     hilos = [trabajador, cuidar_hijos, recoger_conexion, escuchar_taller, escuchar_telegram, buscar_version, hilo_espacio,
-             vigilar_pin] + ([preparar_oido] if WIN else [])
+             vigilar_pin, esperar_historial] + ([preparar_oido] if WIN else [])
     if CON_PANEL:
         hilos += [ThreadingHTTPServer(("127.0.0.1", PANEL_PORT), Panel).serve_forever,
                   ThreadingHTTPServer(("127.0.0.1", WEBHOOK_PORT), Webhook).serve_forever]

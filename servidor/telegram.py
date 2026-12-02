@@ -80,9 +80,12 @@ def novedades(token, offset, espera=25):
 # ── otro Rubén: el dueño crea un bot nuevo desde el chat de este (Telegram «managed bots», Bot API 9.6) ──
 def preparar(token, comandos):
     """Que este bot pueda crear otros (can_manage_bots: sin pasar por BotFather), que en un grupo lea todo (solo cuenta lo
-    de sus dueños; sin esto ve solo los comandos) y su menú de comandos."""
+    de sus dueños; sin esto ve solo los comandos) y su menú de comandos (sin comandos, se borra el que tenía)."""
     llamar(token, "setMySettings", {"can_manage_bots": True, "can_read_all_group_messages": True}, timeout=15)
-    llamar(token, "setMyCommands", {"commands": [{"command": k, "description": v} for k, v in comandos]}, timeout=15)
+    if comandos:
+        llamar(token, "setMyCommands", {"commands": [{"command": k, "description": v} for k, v in comandos]}, timeout=15)
+    else:
+        llamar(token, "deleteMyCommands", {}, timeout=15)
 
 
 def pedir_bot(token, chat, texto, etiqueta, nombre, usuario, enlace=""):

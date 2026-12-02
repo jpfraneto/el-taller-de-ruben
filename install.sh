@@ -3,7 +3,8 @@
 #   curl -fsSL https://turuben.cl/instalar | bash                 (empieza de cero)
 #   curl -fsSL https://turuben.cl/instalar | bash -s K7P2-QX9M    (con el código de su espacio: empieza con su negocio)
 # Baja su propio Python (no hace falta nada instalado), el panel, lo deja arrancando solo y lo abre.
-# Todo lo demás (Claude, el negocio, WhatsApp) se hace en el panel, con botones. Volver a correrla actualiza.
+# Todo lo demás (Claude, el negocio, WhatsApp) se hace en el panel, con botones. Volver a correrla actualiza: si ya
+# estaba y no falta nada, dice «Tu Rubén se actualizó» y no abre el panel.
 # Pruebas: TALLER_HOME=<carpeta> · TALLER_URL=<servidor.tar.gz> · TALLER_SIN_ARRANQUE=1 (sin launchd) · TALLER_NO_ABRIR=1
 #   TALLER_MAESTRO=<UMBRAL_SUR.md> (el negocio por escrito, sin código: para los ensayos)
 # (El instalador de antes, por terminal y con preguntas, quedó en os/install-terminal.sh: no se publica.)
@@ -40,6 +41,22 @@ main() {
     rm -rf "$base/.python"; mv "$tmp/python" "$base/.python"
   fi
   printf '  %s✓%s Python\n' "$V" "$R"
+
+  # Git: el historial del negocio (todo cambio se puede deshacer). En un Mac viene con las herramientas de Apple; si
+  # faltan, se abre su ventana para instalarlas y El Taller empieza el historial solo cuando terminan.
+  # (Sin las herramientas, /usr/bin/git es de mentira y correrlo abre esa misma ventana: por eso primero xcode-select.)
+  local g; g="$(command -v git || true)"
+  if [ -n "$g" ] && { [ "$g" != /usr/bin/git ] || xcode-select -p >/dev/null 2>&1; } && git --version >/dev/null 2>&1; then
+    printf '  %s✓%s Historial (para deshacer)\n' "$V" "$R"
+  else
+    xcode-select --install >/dev/null 2>&1 || true
+    printf '  %s!%s Historial: Apple abrió una ventana para instalar sus herramientas. Aprieta %sInstalar%s (tarda unos\n' "$B" "$R" "$B" "$R"
+    printf '    minutos). Si no ves la ventana, vuelve a correr esta línea. Rubén empieza a guardar todo apenas termine.\n'
+  fi
+
+  # ¿Ya estaba? Entonces esto es una actualización
+  local antes=0
+  [ -f "$base/.servidor/taller.py" ] && antes=1
 
   # El panel y el programa que atiende tu WhatsApp
   curl -fsSL "${TALLER_URL:-https://turuben.cl/taller/servidor.tar.gz}" -o "$tmp/s.tgz"
@@ -84,6 +101,20 @@ main() {
     printf '\nEl panel no respondió en %s.\nMándale a JP lo que dice este archivo: ~/Library/Application Support/ElTaller/servidor.log\n\n' "$panel"; exit 1
   fi
   printf '  %s✓%s Arranca solo\n' "$V" "$R"
+
+  # Una actualización sin nada pendiente (ni código, ni maestro, ni algo por hacer en el panel): no se abre nada
+  local version falta=""
+  version="$(sed -n 's/^VERSION = "\(.*\)"/\1/p' "$base/.servidor/taller.py" | head -1)"
+  if [ "$antes" = 1 ] && [ -z "$codigo" ] && [ -z "${TALLER_MAESTRO:-}" ]; then
+    if falta="$("$py" "$base/.servidor/taller.py" falta 2>/dev/null)"; then
+      printf '\n%sTu Rubén se actualizó%s (versión %s). Sigue trabajando como siempre: puedes cerrar esta ventana.\n\n' "$B" "$R" "$version"
+      return
+    fi
+    [ "${TALLER_NO_ABRIR:-0}" = 1 ] || open "$panel/"
+    printf '\n%sTu Rubén se actualizó%s (versión %s), pero falta %s.\nTe abrí el panel en tu navegador (%s) para terminarlo.\n\n' \
+      "$B" "$R" "$version" "$(printf '%s' "${falta:-algo}" | paste -sd ',' - | sed 's/,/ y /g')" "$panel"
+    return
+  fi
 
   [ "${TALLER_NO_ABRIR:-0}" = 1 ] || open "$panel/"
   printf '\n%sListo.%s El Taller se abrió en tu navegador (%s).\nPuedes cerrar esta ventana: todo lo demás se hace ahí.\n\n' "$B" "$R" "$panel"
