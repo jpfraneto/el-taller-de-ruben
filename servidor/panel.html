@@ -276,9 +276,7 @@
       var(--papel); }
   .mis-c { width: 100%; max-width: 1040px; min-height: 100%; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; gap: 10px;
     padding: max(20px, env(safe-area-inset-top)) 16px max(18px, env(safe-area-inset-bottom)); }
-  .mis-top { display: grid; justify-items: center; gap: 14px; min-width: 0; }
-  .mis-top h1 { margin: 0; font: 400 30px/1 var(--hand); text-align: center; }
-  .mis-top h1 small { display: block; margin-bottom: 6px; font: 700 11px var(--sans); letter-spacing: .18em; text-transform: uppercase; color: var(--dim); }
+  .mis-top { display: grid; justify-items: center; gap: 14px; min-width: 0; padding-top: 40px; }  /* donde queda el riel en turuben.cl, bajo su encabezado */
   /* el riel: cinco estaciones y la tinta que avanza. La 0 («Instálalo») se hizo en turuben.cl, antes de llegar aquí: el
      mismo riel que vio el dueño en la página, ahora con la 0 lista (2026-12-03) */
   .riel { --p: 0; position: relative; list-style: none; margin: 0; padding: 0; width: min(100%, 720px); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
@@ -297,7 +295,9 @@
   .riel .actual .pt { background: var(--gorro); color: var(--gorro-ink); box-shadow: 0 0 0 6px rgba(224,169,31,.22); animation: latido 2.6s ease-in-out infinite; }
   .riel .hecha small, .riel .actual small { color: var(--ink); }
   .riel .viendo .pt { transform: scale(1.12); }
-  .riel .viendo small { text-decoration: underline 1.5px; text-underline-offset: 4px; }
+  .riel .viendo small { text-decoration: underline 1.5px; text-underline-offset: 4px; color: var(--ink); }
+  .riel li:not(.hecha):not(.actual).viendo .pt { box-shadow: inset 0 0 0 2.5px var(--ink); color: var(--ink); }  /* la que estás mirando, aunque no toque aún */
+  .riel:has(.viendo:not(.actual)) .actual .pt { animation: none; }
   @keyframes latido { 50% { box-shadow: 0 0 0 11px rgba(224,169,31,.06); } }
   /* las misiones, una al lado de la otra: se ve una */
   .visor { overflow: hidden; min-width: 0; align-self: center; touch-action: pan-y; }
@@ -308,13 +308,19 @@
     -webkit-mask-image: radial-gradient(closest-side, #000 70%, transparent 100%); mask-image: radial-gradient(closest-side, #000 70%, transparent 100%); }
   .arte.sin img { display: none; }
   .arte.sin::before { content: attr(data-n); position: absolute; inset: 18%; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 2px var(--line2); font: 400 120px/1 var(--hand); color: var(--dim); }
-  .slide.cerrada .arte img { filter: grayscale(1) sepia(.3); opacity: .5; }
+  .slide.cerrada .arte img { filter: grayscale(.55) sepia(.25); opacity: .8; }
+  .lado > .previa { display: contents; }  /* la invitación queda arriba de todo, como en turuben.cl */
+  .previa > .antes { order: -1; }
+  .apagado { opacity: .55; filter: saturate(.6); pointer-events: none; user-select: none; }
+  .antes { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; width: fit-content; margin: 0 0 4px; padding: 8px 8px 8px 14px; border-radius: 12px;
+    background: var(--ink); color: var(--y-ink); font-size: 14px; font-weight: 600; }
+  .antes button { border: 0; border-radius: 9px; padding: 6px 12px; background: var(--y-ink); color: var(--ink); font: 700 13.5px var(--sans); cursor: pointer; }
   .sello { position: absolute; right: 2%; top: 9%; padding: 8px 14px 2px; border: 3px solid currentColor; border-radius: 12px; color: var(--ok); background: rgba(251,247,238,.75);
     font: 400 38px/1 var(--hand); transform: rotate(-11deg) scale(.3); opacity: 0; transition: transform .5s cubic-bezier(.3, 1.7, .5, 1), opacity .3s; pointer-events: none; }
   .slide.hecha .sello { opacity: .95; transform: rotate(-11deg) scale(1); }
   .lado { display: grid; gap: 12px; min-width: 0; align-content: center; }
   .lado .k { margin: 0; font: 700 11.5px var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
-  .lado h2 { margin: 0; font: 400 clamp(40px, 5vw, 58px)/.95 var(--hand); overflow-wrap: anywhere; }
+  .lado h2 { margin: 0; font: 400 clamp(40px, 5vw, 58px)/.95 var(--hand); letter-spacing: normal; text-transform: none; color: var(--ink); overflow-wrap: anywhere; }  /* (no el h2 de la consola: igual que en turuben.cl) */
   .lado .d { margin: 0; max-width: 34em; color: var(--mute); font-size: 16px; line-height: 1.5; }
   .cuerpo { display: grid; gap: 14px; min-width: 0; }
   .codigo-m { width: fit-content; padding: 6px 14px 2px; border: 2px dashed var(--line2); border-radius: 12px; font: 400 34px/1.1 var(--hand); letter-spacing: .08em; user-select: all; }
@@ -330,10 +336,7 @@
   .escribe i b { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: punto 1.2s infinite; }
   .escribe i b:nth-child(2) { animation-delay: .15s; } .escribe i b:nth-child(3) { animation-delay: .3s; }
   @keyframes punto { 0%, 60%, 100% { opacity: .25; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
-  .mis-pie { display: flex; align-items: center; justify-content: space-between; gap: 10px 22px; flex-wrap: wrap; padding-top: 12px; border-top: 1.5px dashed var(--line2);
-    color: var(--dim); font-size: 13.5px; }
-  .mis-pie b { margin-right: 6px; font: 400 23px/1 var(--hand); color: var(--ink); }
-  .mis-pie p { margin: 0; min-width: 0; }
+  .mis-pie { display: flex; justify-content: flex-start; }
   /* misión 1: los tres pasos con lo que va a ver en Telegram, dibujado */
   .pasos-g { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; counter-reset: p; }
   .pasos-g > li { display: grid; grid-template-columns: 30px minmax(0, 1fr) minmax(0, 1.25fr); align-items: center; gap: 12px; counter-increment: p; min-width: 0; }
@@ -401,7 +404,6 @@
   .ig-f .btn { width: 100%; padding: 15px 18px; font-size: 16px; }
   .hecha-l { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
   @media (max-width: 760px) {
-    .mis-top h1 { font-size: 24px; }
     .riel small { font-size: 11px; }
     .riel .pt { width: 34px; height: 34px; font-size: 20px; }
     .riel::before, .riel::after { top: 16px; }
@@ -550,12 +552,10 @@
 <div class="misiones" id="misiones" hidden>
   <div class="mis-c">
     <header class="mis-top">
-      <h1><small>El Taller de Rubén</small><span id="mis-t">Nace tu Rubén</span></h1>
       <ol class="riel" id="riel" aria-label="Las misiones"><li class="hecha cero" aria-label="Misión 0: Dale una casa (lista)"><span class="pt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><small>Instálalo</small></li></ol>
     </header>
     <div class="visor" id="visor"><div class="pista" id="pista"></div></div>
     <footer class="mis-pie">
-      <p><b>Después</b><span id="mis-prox"></span></p>
       <button class="sutil" type="button" id="mis-saltar">Saltar por ahora</button>
     </footer>
   </div>
@@ -925,16 +925,7 @@
         }
         return escribe("Preparando tu enlace…");
       }
-      var abrir = el("a", { href: enlace.link, target: "_blank", rel: "noopener", html: TG_SVG + " Abrir" });
-      var tel = el("div", { class: "tel-m", "aria-hidden": "true" }, [
-        el("div", { class: "cab" }, [el("span", { class: "tg-av", text: inicial(nom) }), el("b", { text: nom }), el("small", { text: "bot" })]),
-        el("p", { class: "desc", text: "Soy " + nom + ", el Rubén de tu negocio. Toca Iniciar para saludarme." }),
-        el("div", { class: "ini", text: "Iniciar" })]);
-      return el("div", { class: "cuerpo" }, [
-        MOVIL ? el("a", { class: "btn", href: enlace.link, target: "_blank", rel: "noopener", html: TG_SVG + " Abrir a " + nom + " en Telegram" })
-          : el("div", { class: "saludo-g" }, [el("div", { class: "qr-card" }, [(function () { var q = el("div", { class: "qr" }); qr(q, enlace.link); return q; })(), abrir]), tel]),
-        el("p", { class: "mano", html: MOVIL ? "Ábrelo y toca <mark>Iniciar</mark>." : "Escanea, ábrelo y toca <mark>Iniciar</mark>." }),
-        el("small", { class: "nota", html: "¿No pasó nada? Escríbele este código: <b>" + (enlace.codigo || "") + "</b>. Con él sabe que tú eres su dueño (vence en 30 minutos)." })]);
+      return saludar(nom, enlace.link, enlace.codigo);
     }
     if (id === "marca") {  // una pregunta: el resto pasa en Telegram, con Rubén
       var ig = el("input", { placeholder: "@tunegocio", "aria-label": "El Instagram de tu negocio", autocomplete: "off", autocapitalize: "none", spellcheck: "false",
@@ -950,13 +941,35 @@
     }
     return null;
   }
+  function saludar(nom, link, codigo) {  // el QR y el teléfono (en la misión, con su enlace; antes de llegar, uno de muestra)
+    var abrir = el("a", { href: link, target: "_blank", rel: "noopener", html: TG_SVG + " Abrir" });
+    var tel = el("div", { class: "tel-m", "aria-hidden": "true" }, [
+      el("div", { class: "cab" }, [el("span", { class: "tg-av", text: inicial(nom) }), el("b", { text: nom }), el("small", { text: "bot" })]),
+      el("p", { class: "desc", text: "Soy " + nom + ", el Rubén de tu negocio. Toca Iniciar para saludarme." }),
+      el("div", { class: "ini", text: "Iniciar" })]);
+    return el("div", { class: "cuerpo" }, [
+      MOVIL ? el("a", { class: "btn", href: link, target: "_blank", rel: "noopener", html: TG_SVG + " Abrir a " + nom + " en Telegram" })
+        : el("div", { class: "saludo-g" }, [el("div", { class: "qr-card" }, [(function () { var q = el("div", { class: "qr" }); qr(q, link); return q; })(), abrir]), tel]),
+      el("p", { class: "mano", html: MOVIL ? "Ábrelo y toca <mark>Iniciar</mark>." : "Escanea, ábrelo y toca <mark>Iniciar</mark>." }),
+      el("small", { class: "nota", html: "¿No pasó nada? Escríbele este código: <b>" + (codigo || "") + "</b>. Con él sabe que tú eres su dueño (vence en 30 minutos)." })]);
+  }
+  // una misión que viene: se ve tal cual va a ser, apagada, con una invitación a hacer la que toca (como en turuben.cl)
+  function previa(id, iAct) {
+    var c = id === "ia" ? el("div", { class: "cerebro" }) : id === "saludo" ? saludar(P.telegram.nombre || "Tu Rubén", "https://t.me/" + (P.telegram.bot || "BotFather"), "K7P2-QX9M") : cuerpoMision(id);
+    if (id === "ia") tarjetasIA(c);
+    var toca = MIS[P.misiones.actual];
+    return el("div", { class: "previa" }, [
+      el("p", { class: "antes" }, [el("span", { text: "Así se va a ver. Primero: «" + toca.t + "»." }),
+        el("button", { type: "button", text: "← Ir a «" + toca.c + "»", onclick: function () { mirar(iAct); } })]),
+      el("div", { class: "cuerpo apagado", inert: "", "aria-hidden": "true" }, [c])]);
+  }
   function cuerpoLamina(id, est, i, iAct) {
     var nom = P.telegram.nombre || "tu Rubén";
     if (id === "fin") return el("div", { class: "cuerpo" }, [
       el("p", { class: "d", text: (P.misiones.instagram ? "Ya está mirando @" + P.misiones.instagram + " y te escribe por Telegram. " : "") + "Desde ahora, todo pasa ahí: le hablas como a una persona, por escrito o con audios." }),
       el("button", { class: "btn", type: "button", html: "Listo" + FLECHA, onclick: salir })]);
     if (est === "actual") return cuerpoMision(id);
-    if (est !== "hecha") return el("p", { class: "espera", text: "Se abre cuando termines «" + MIS[P.misiones.lista[i - 1].id].t + "»." });
+    if (est !== "hecha") return previa(id, iAct);
     var seguir = i < iAct && iAct < 4 ? el("button", { class: "btn ghost", type: "button", html: "Seguir: " + MIS[P.misiones.actual].c + FLECHA, onclick: function () { mirar(iAct); } }) : null;
     if (id === "ia") { var c = el("div", { class: "cerebro" }); tarjetasIA(c); return el("div", { class: "cuerpo" }, [c, seguir]); }
     if (id === "marca" && otraMarca) return cuerpoMision("marca");
@@ -998,7 +1011,6 @@
     // la primera vez, la tinta parte en la 0 (lo que se hizo en turuben.cl) y corre hasta la que toca
     var p = (Math.min(iAct, 3) + 1) / 4, rl = $("riel");
     if (antes < 0) { rl.style.setProperty("--p", 0); setTimeout(function () { rl.style.setProperty("--p", p); }, 450); } else rl.style.setProperty("--p", p);
-    $("mis-t").textContent = iAct === 4 ? "Nació " + (P.telegram.nombre || "tu Rubén") : "Nace tu Rubén";
     ids.forEach(function (id, i) {
       var s = lam[id] || (lam[id] = lamina(id, i)), x = M.lista[i] || {};
       var est = id === "fin" ? (iAct === 4 ? "actual" : "cerrada") : x.hecha ? "hecha" : i === iAct ? "actual" : "cerrada";
@@ -1009,7 +1021,7 @@
         li.querySelector("button").setAttribute("aria-label", "Misión " + (i + 1) + ": " + MIS[id].t + (est === "hecha" ? " (lista)" : est === "actual" ? " (ahora)" : ""));
       }
       var lado = s.querySelector(".lado"), f = firma(id, est);
-      lado.children[0].textContent = id === "fin" ? "Las cinco misiones, listas" : "Misión " + (i + 1) + " de 5" + (est === "hecha" ? " · lista" : est === "cerrada" ? " · después" : "");
+      lado.children[0].textContent = id === "fin" ? "Las cinco misiones, listas" : "Misión " + (i + 1) + " de 5" + (est === "hecha" ? " · lista" : "");
       lado.children[1].textContent = id === "fin" ? "¡Nació " + (P.telegram.nombre || "tu Rubén") + "!" : MIS[id].t;
       lado.children[2].textContent = MIS[id].d; lado.children[2].hidden = !MIS[id].d || est === "hecha";
       if (s._f !== f) { s._f = f; lado.replaceChild(cuerpoLamina(id, est, i, iAct), lado.children[3]); }
@@ -1018,7 +1030,6 @@
       var de = antes; antes = iAct;
       if (de >= 0 && iAct > de) { mirar(de); setTimeout(function () { mirar(iAct); }, 1300); } else mirar(iAct);
     } else mirar(vista);
-    var pr = $("mis-prox"); pr.textContent = M.proximas.map(function (x) { return x.t; }).join(" · ");
     $("mis-saltar").hidden = iAct === 4;
   }
   (function () {  // deslizar con el dedo o con las flechas
