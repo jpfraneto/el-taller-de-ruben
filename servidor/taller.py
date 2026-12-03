@@ -17,6 +17,7 @@ Variables (pruebas): TALLER_HOME (carpeta del negocio va adentro, por defecto ~/
 import base64
 import hashlib
 import hmac
+import itertools
 import json
 import os
 import re
@@ -1843,28 +1844,45 @@ def bajar_media(c, media):
     mime = (j.get("mime_type") or media.get("mime") or "").split(";")[0].strip()
     nombre = re.sub(r"[^\w.-]+", "-", os.path.splitext(media.get("nombre") or "")[0])[:60].strip("-")
     ext = EXT.get(mime) or os.path.splitext(media.get("nombre") or "")[1][:6] or ""
-    rel = os.path.join(*([c["negocio"]["entrada"]] if c["negocio"].get("entrada") else  # (la de una carpeta de antes: adoptar)
-                         ["negocio", "material", media.get("canal") or "whatsapp"]), time.strftime("%Y-%m-%d"),
-                       "%s-%s-%s%s%s" % (time.strftime("%H%M%S"), MEDIA_NOMBRE.get(media["tipo"], "archivo"),
-                                         re.sub(r"\W", "", media["id"])[-6:], "-" + nombre if nombre else "", ext))
-    destino = os.path.join(carpeta(c), rel)
-    os.makedirs(os.path.dirname(destino), exist_ok=True)
-    if os.path.isabs(url):  # ya está en este computador (el servidor de Telegram propio lo dejó en el disco)
-        shutil.move(url, destino)
+    dia = os.path.join(*([c["negocio"]["entrada"]] if c["negocio"].get("entrada") else  # (la de una carpeta de antes: adoptar)
+                         ["negocio", "material", media.get("canal") or "whatsapp"]), time.strftime("%Y-%m-%d"))
+    os.makedirs(os.path.join(carpeta(c), dia), exist_ok=True)
+    # Veinte fotos en el mismo segundo: el final del file_id de Telegram es igual en todas las fotos, así que cada nombre se
+    # reserva al crearlo (O_EXCL) y, si ya está, lleva -2, -3… Antes una tapaba a la otra y se perdían.
+    base = "%s-%s-%s%s" % (time.strftime("%H%M%S"), MEDIA_NOMBRE.get(media["tipo"], "archivo"),
+                           re.sub(r"\W", "", media["id"])[-6:], "-" + nombre if nombre else "")
+    for i in itertools.count(1):
+        rel = os.path.join(dia, base + ("-%d" % i if i > 1 else "") + ext)
+        destino = os.path.join(carpeta(c), rel)
+        try:
+            os.close(os.open(destino, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            break
+        except FileExistsError:
+            continue
+    try:
+        if os.path.isabs(url):  # ya está en este computador (el servidor de Telegram propio lo dejó en el disco)
+            shutil.move(url, destino)
+            return rel
+        req = urllib.request.Request(url, headers=dict({"User-Agent": "ElTaller/" + VERSION}, **({"Authorization": "Bearer " + token} if token else {})))
+        with urllib.request.urlopen(req, timeout=120) as r, open(destino + ".parte", "wb") as f:
+            n = 0
+            while True:
+                b = r.read(1 << 20)
+                if not b:
+                    break
+                n += len(b)
+                if n > tope:
+                    raise RuntimeError("pesa más de %d MB" % (tope >> 20))
+                f.write(b)
+        os.replace(destino + ".parte", destino)
         return rel
-    req = urllib.request.Request(url, headers=dict({"User-Agent": "ElTaller/" + VERSION}, **({"Authorization": "Bearer " + token} if token else {})))
-    with urllib.request.urlopen(req, timeout=120) as r, open(destino + ".parte", "wb") as f:
-        n = 0
-        while True:
-            b = r.read(1 << 20)
-            if not b:
-                break
-            n += len(b)
-            if n > tope:
-                raise RuntimeError("pesa más de %d MB" % (tope >> 20))
-            f.write(b)
-    os.replace(destino + ".parte", destino)
-    return rel
+    except BaseException:  # el nombre reservado (y lo que alcanzó a bajar) no queda como un archivo vacío
+        for x in (destino, destino + ".parte"):
+            try:
+                os.remove(x)
+            except OSError:
+                pass
+        raise
 
 
 WHISPER_MODELO = os.path.join(HOME, "models", "whisper", "ggml-large-v3-turbo.bin")  # lo deja os/reels/instalar.sh
