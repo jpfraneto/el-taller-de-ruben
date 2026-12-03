@@ -5646,6 +5646,12 @@ def _tokens_de_el_taller():
     return out
 
 
+def _es_el_taller(prog):
+    """¿Este programa es El Taller mismo (un taller.py con los suyos al lado), aunque corra fuera de ~/ElTaller?"""
+    d = os.path.dirname(prog or "")
+    return os.path.basename(prog or "") == "taller.py" and all(os.path.isfile(os.path.join(d, x)) for x in ("hilo.py", "telegram.py"))
+
+
 def buscar_bots_de_antes():
     """Los bots de Telegram hechos a mano que corren ahora en este Mac. Uno por bot (un bot puede correr de dos formas)."""
     if sys.platform != "darwin" or not telegram:
@@ -5653,6 +5659,10 @@ def buscar_bots_de_antes():
     telegram.configurar()
     nuestros, bots = _tokens_de_el_taller(), {}
     for cor in _corredores():
+        # un El Taller (uno de prueba, corriendo desde el repo con otra config) no es un bot hecho a mano: su código nombra
+        # archivos como umbralsur.env, y la copia vieja que haya en ~/.config parecería un bot que corre aquí (2026-12-03)
+        if any(_es_el_taller(p) for p in cor.get("programas") or [cor.get("programa")]):
+            continue
         mirado = _mirar_corredor(cor)
         for tok in mirado["tokens"] - nuestros:
             if tok not in bots:
