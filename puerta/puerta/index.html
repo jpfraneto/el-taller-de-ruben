@@ -39,16 +39,12 @@
   :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 
-  /* arriba: turuben.cl · el logo · English */
-  .arriba { width: 100%; max-width: 1040px; margin: 0 auto; padding: max(14px, env(safe-area-inset-top)) 16px 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; gap: 10px; }
+  /* arriba: turuben.cl · English (sin logo: JP, 2026-12-03) */
+  .arriba { width: 100%; max-width: 1040px; margin: 0 auto; padding: max(14px, env(safe-area-inset-top)) 16px 0; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
   .sitio { justify-self: start; font: 400 22px/1 var(--hand); text-decoration: none; padding: 4px 0 3px;
     background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 6' preserveAspectRatio='none'%3E%3Cpath d='M1 4 C 50 2, 120 5, 199 2.5' stroke='%232c3592' stroke-width='1.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E") bottom / 100% 5px no-repeat; }
   .idioma { all: unset; justify-self: end; cursor: pointer; font: 600 13.5px var(--sans); padding: 4px 0 2px; border-bottom: 1.5px solid currentColor; }
   .idioma:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
-  .logo { position: relative; display: grid; justify-items: center; text-decoration: none; view-transition-name: logo; }
-  .logo small { font: 700 10.5px var(--sans); letter-spacing: .18em; text-transform: uppercase; color: var(--dim); }
-  .logo span { margin-top: 2px; font: 400 32px/1.05 var(--hand); white-space: nowrap; }
-  .logo svg { position: absolute; right: -24px; top: 8px; width: 22px; height: 22px; color: var(--gorro); }
 
   main { flex: 1; width: 100%; max-width: 1040px; margin: 0 auto; padding: 8px 16px 0; display: grid; align-content: center; }
 
@@ -62,7 +58,11 @@
     background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 12' preserveAspectRatio='none'%3E%3Cpath d='M2 8 C 60 3, 130 4, 198 6.5' stroke='%23e0a91f' stroke-width='4.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E") bottom / 100% .28em no-repeat; }
   .sub { margin: 14px 0 0; max-width: 30em; color: var(--mute); font-size: clamp(16px, 1.8vw, 19px); line-height: 1.45; }
   .camino { grid-area: camino; list-style: none; margin: 26px 0 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); view-transition-name: riel; }
-  .camino li { position: relative; display: grid; justify-items: center; gap: 2px; min-width: 0; text-align: center; }
+  .camino li { position: relative; display: grid; justify-items: center; min-width: 0; text-align: center; }
+  .camino button { all: unset; cursor: pointer; display: grid; justify-items: center; gap: 2px; min-width: 0; border-radius: 12px; padding: 0 2px 2px; }
+  .camino button:hover svg { transform: translateY(-2px); }
+  .camino button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  .camino svg { transition: transform .15s; }
   .camino svg { width: 44px; height: 44px; padding: 4px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
   .camino li:not(:last-child)::after { content: ""; position: absolute; top: 22px; left: calc(50% + 26px); width: calc(100% - 52px); border-top: 1.6px solid var(--line2); }
   .camino li + li::before { content: ""; position: absolute; top: 18.5px; left: calc(50% - 34px); width: 6px; height: 6px; border-top: 1.6px solid var(--line2); border-right: 1.6px solid var(--line2); transform: rotate(45deg); }
@@ -82,12 +82,24 @@
   .uno a { font-weight: 700; }
 
   /* la misión 0: el mismo riel y la misma lámina que el panel (servidor/panel.html, .misiones) */
-  .mision { display: grid; gap: 18px; padding: 10px 0 8px; }
+  .mision { position: relative; display: grid; gap: 18px; padding: 10px 0 8px; }
   .riel { --p: 0; position: relative; list-style: none; margin: 0 auto; padding: 0; width: min(100%, 720px); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); view-transition-name: riel; }
   .riel::before, .riel::after { content: ""; position: absolute; top: 19px; left: 10%; height: 3px; border-radius: 3px; }
   .riel::before { right: 10%; background: repeating-linear-gradient(90deg, var(--line2) 0 7px, transparent 7px 13px); }
   .riel::after { width: calc(80% * var(--p)); background: var(--ink); transition: width 1s cubic-bezier(.6, 0, .2, 1); }
-  .riel li { position: relative; z-index: 1; display: grid; justify-items: center; align-content: start; gap: 7px; min-width: 0; padding: 0 4px 2px; }
+  .riel li { position: relative; z-index: 1; display: grid; justify-items: center; min-width: 0; }
+  .riel button { all: unset; cursor: pointer; display: grid; justify-items: center; align-content: start; gap: 7px; min-width: 0; border-radius: 12px; padding: 0 4px 2px; }
+  .riel button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  .riel li:not(.hecha):not(.actual) button { opacity: .7; }
+  .riel li:not(.hecha):not(.actual) button:hover { opacity: 1; }
+  /* apretó una que todavía no toca: la que toca salta, y el aviso dice qué hacer primero */
+  .riel .llama .pt { animation: llama .5s cubic-bezier(.3, 1.7, .5, 1) 2; }
+  @keyframes llama { 50% { transform: scale(1.25); } }
+  .aviso { position: absolute; z-index: 2; left: 50%; top: 88px; width: max-content; max-width: min(30em, calc(100vw - 32px)); margin: 0; padding: 8px 14px;
+    box-shadow: 0 10px 24px rgba(44,53,146,.25); border-radius: 12px; background: var(--ink); color: var(--y-ink); font-size: 14px; font-weight: 600; text-align: center;
+    transform: translateX(-50%); animation: aparece .25s ease-out; }
+  .aviso[hidden] { display: none; }
+  @keyframes aparece { from { opacity: 0; transform: translate(-50%, -4px); } }
   .riel .pt { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--papel); box-shadow: inset 0 0 0 2px var(--line2);
     font: 400 24px/1 var(--hand); color: var(--dim); padding-top: 4px; transition: background .4s, color .4s, box-shadow .4s; }
   .riel .pt svg { width: 18px; height: 18px; margin-top: -4px; }
@@ -110,6 +122,9 @@
   .lado .d { margin: 0; max-width: 34em; color: var(--mute); font-size: 16px; line-height: 1.5; }
   .cuerpo { display: grid; gap: 12px; min-width: 0; margin-top: 4px; }
   .sos { display: flex; gap: 6px; flex-wrap: wrap; }
+  .ayuda { display: flex; gap: 6px 18px; flex-wrap: wrap; margin: 0; }
+  .ayuda .sutil { font-size: 13.5px; }
+  .como { margin: 0; color: var(--mute); font-size: 14px; }
   .sos button { border: 0; border-radius: 999px; padding: 6px 13px; background: none; box-shadow: inset 0 0 0 1.5px var(--line2); font: 600 13px var(--sans); color: var(--mute); }
   .sos button[aria-pressed="true"] { background: var(--ink); color: var(--y-ink); box-shadow: none; }
   .cuerpo > p { margin: 0; font-size: 15px; }
@@ -133,10 +148,7 @@
   .escribe i b:nth-child(2) { animation-delay: .15s; } .escribe i b:nth-child(3) { animation-delay: .3s; }
   @keyframes punto { 0%, 60%, 100% { opacity: .25; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
   .fino { color: var(--dim); font-size: 13.5px; }
-  .mis-pie { display: flex; align-items: center; justify-content: space-between; gap: 10px 22px; flex-wrap: wrap; padding-top: 12px; border-top: 1.5px dashed var(--line2);
-    color: var(--dim); font-size: 13.5px; }
-  .mis-pie b { margin-right: 6px; font: 400 23px/1 var(--hand); color: var(--ink); }
-  .mis-pie p { margin: 0; min-width: 0; }
+  .mis-pie { display: flex; justify-content: flex-start; }
 
   /* abajo: las montañas y el código abierto */
   .pie { margin-top: 18px; text-align: center; }
@@ -145,10 +157,9 @@
   .pie a { font-weight: 600; text-underline-offset: 3px; }
   .pie a svg { display: inline; width: 15px; height: 15px; margin: 0 4px -2px 0; fill: currentColor; stroke: none; opacity: 1; }
 
-  ::view-transition-group(riel), ::view-transition-group(logo) { animation-duration: .6s; animation-timing-function: cubic-bezier(.65, 0, .25, 1); }
+  ::view-transition-group(riel) { animation-duration: .6s; animation-timing-function: cubic-bezier(.65, 0, .25, 1); }
 
   @media (max-width: 760px) {
-    .logo span { font-size: 26px; }
     .portada { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); grid-template-areas: "hola texto" "camino camino" "ir ir"; grid-template-rows: auto; column-gap: 12px; padding-top: 4px; }
     .hola { max-width: 220px; }
     .sub { margin-top: 8px; }
@@ -159,6 +170,7 @@
     .camino small, .riel small { font-size: 11px; }
     .riel .pt { width: 34px; height: 34px; font-size: 20px; }
     .riel::before, .riel::after { top: 16px; }
+    .aviso { top: 76px; }
     .slide { grid-template-columns: minmax(0, 1fr); gap: 4px; }
     .arte { max-width: 210px; }
     .sello { font-size: 28px; }
@@ -168,15 +180,12 @@
     .portada { grid-template-columns: minmax(0, 1fr); grid-template-areas: "hola" "texto" "camino" "ir"; text-align: center; }
     .hola { max-width: 200px; }
     .sub { margin-inline: auto; }
-    .logo svg { right: -20px; }
   }
 </style>
 </head>
 <body>
 <header class="arriba">
   <a class="sitio" href="/">turuben.cl</a>
-  <a class="logo" href="/" id="logo"><small data-t="taller">El Taller de Rubén</small><span id="logo-t">Rubén</span>
-    <svg viewBox="0 0 40 40" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 24 L10 6"/><path d="M15 26 L30 13"/><path d="M18 34 L36 31"/></svg></a>
   <button type="button" class="idioma" id="idioma" lang="en">English</button>
 </header>
 
@@ -188,11 +197,11 @@
       <p class="sub" data-t="sub">Le escribes por Telegram, como a una persona, y él hace el trabajo de tu negocio: tu página, tus reels, tus clientes.</p>
     </div>
     <ol class="camino" id="camino" aria-label="El camino">
-      <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.5" width="16" height="11" rx="1.6"/><path d="M2 19.5h20"/><path d="M12 7v5.5M9.6 10.2 12 12.6l2.4-2.4"/></svg><b>0</b><small data-t="c0">Instálalo</small></li>
-      <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M6.6 11.7 16.8 7.6 15 16.6l-3.4-2.5-1.7 1.8.2-3 4.2-4.1-5.3 3.1z"/></svg><b>1</b><small data-t="c1">Créalo</small></li>
-      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.5 5.2A2.8 2.8 0 0 0 6.6 6.4 2.9 2.9 0 0 0 4.4 10.7a3 3 0 0 0 1.2 5 2.9 2.9 0 0 0 5.9.9z"/><path d="M12.5 5.2a2.8 2.8 0 0 1 4.9 1.2 2.9 2.9 0 0 1 2.2 4.3 3 3 0 0 1-1.2 5 2.9 2.9 0 0 1-5.9.9z"/><path d="M8 9.5c1 .2 1.7.9 1.8 1.9M16 9.5c-1 .2-1.7.9-1.8 1.9M7.2 14.2c.9-.5 1.9-.4 2.6.2M16.8 14.2c-.9-.5-1.9-.4-2.6.2"/></svg><b>2</b><small data-t="c2">Su cerebro</small></li>
-      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5h15a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 3.5v-3.5h-1A1.5 1.5 0 0 1 3 15V6.5A1.5 1.5 0 0 1 4.5 5z"/><path d="M8.5 10.8h.01M12 10.8h.01M15.5 10.8h.01" stroke-width="2.4"/></svg><b>3</b><small data-t="c3">Salúdalo</small></li>
-      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 9.5 5 4.5h14l1.5 5"/><path d="M3.5 9.5a2.1 2.1 0 0 0 4.25 0 2.1 2.1 0 0 0 4.25 0 2.1 2.1 0 0 0 4.25 0 2.1 2.1 0 0 0 4.25 0"/><path d="M5 11.8V20h14v-8.2"/><path d="M10 20v-4.5h4V20"/></svg><b>4</b><small data-t="c4">Tu marca</small></li>
+      <li><button type="button" data-i="0"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.5" width="16" height="11" rx="1.6"/><path d="M2 19.5h20"/><path d="M12 7v5.5M9.6 10.2 12 12.6l2.4-2.4"/></svg><b>0</b><small data-t="c0">Instálalo</small></button></li>
+      <li><button type="button" data-i="1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M6.6 11.7 16.8 7.6 15 16.6l-3.4-2.5-1.7 1.8.2-3 4.2-4.1-5.3 3.1z"/></svg><b>1</b><small data-t="c1">Créalo</small></button></li>
+      <li><button type="button" data-i="2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.5 5.2A2.8 2.8 0 0 0 6.6 6.4 2.9 2.9 0 0 0 4.4 10.7a3 3 0 0 0 1.2 5 2.9 2.9 0 0 0 5.9.9z"/><path d="M12.5 5.2a2.8 2.8 0 0 1 4.9 1.2 2.9 2.9 0 0 1 2.2 4.3 3 3 0 0 1-1.2 5 2.9 2.9 0 0 1-5.9.9z"/><path d="M8 9.5c1 .2 1.7.9 1.8 1.9M16 9.5c-1 .2-1.7.9-1.8 1.9M7.2 14.2c.9-.5 1.9-.4 2.6.2M16.8 14.2c-.9-.5-1.9-.4-2.6.2"/></svg><b>2</b><small data-t="c2">Su cerebro</small></button></li>
+      <li><button type="button" data-i="3"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5h15a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 3.5v-3.5h-1A1.5 1.5 0 0 1 3 15V6.5A1.5 1.5 0 0 1 4.5 5z"/><path d="M8.5 10.8h.01M12 10.8h.01M15.5 10.8h.01" stroke-width="2.4"/></svg><b>3</b><small data-t="c3">Salúdalo</small></button></li>
+      <li><button type="button" data-i="4"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 9.5 5 4.5h14l1.5 5"/><path d="M3.5 9.5a2.1 2.1 0 0 0 4.25 0 2.1 2.1 0 0 0 4.25 0 2.1 2.1 0 0 0 4.25 0 2.1 2.1 0 0 0 4.25 0"/><path d="M5 11.8V20h14v-8.2"/><path d="M10 20v-4.5h4V20"/></svg><b>4</b><small data-t="c4">Tu marca</small></button></li>
     </ol>
     <div class="ir">
       <button type="button" class="btn" id="empezar"><span data-t="empezar">Empezar con Rubén</span> <span aria-hidden="true">→</span></button>
@@ -207,33 +216,31 @@
 
   <section class="mision" id="mision" hidden aria-live="polite">
     <ol class="riel" id="riel" aria-label="Las misiones">
-      <li class="actual"><span class="pt">0</span><small data-t="c0">Instálalo</small></li>
-      <li><span class="pt">1</span><small data-t="c1">Créalo</small></li>
-      <li><span class="pt">2</span><small data-t="c2">Su cerebro</small></li>
-      <li><span class="pt">3</span><small data-t="c3">Salúdalo</small></li>
-      <li><span class="pt">4</span><small data-t="c4">Tu marca</small></li>
+      <li class="actual"><button type="button" data-i="0"><span class="pt">0</span><small data-t="c0">Instálalo</small></button></li>
+      <li><button type="button" data-i="1"><span class="pt">1</span><small data-t="c1">Créalo</small></button></li>
+      <li><button type="button" data-i="2"><span class="pt">2</span><small data-t="c2">Su cerebro</small></button></li>
+      <li><button type="button" data-i="3"><span class="pt">3</span><small data-t="c3">Salúdalo</small></button></li>
+      <li><button type="button" data-i="4"><span class="pt">4</span><small data-t="c4">Tu marca</small></button></li>
     </ol>
+    <p class="aviso" id="aviso" role="status" hidden></p>
     <div class="slide">
       <div class="arte"><img src="/img/casa.webp" alt="" width="720" height="720"><span class="sello" data-t="sello">¡Listo!</span></div>
       <div class="lado">
         <p class="k" data-t="k">Misión 0 de 5</p>
         <h2 data-t="h2">Dale una casa</h2>
-        <p class="d" data-t="d">Instala a Rubén en tu computador: ahí vive, y desde ahí trabaja para ti.</p>
+        <p class="d" id="d"></p>
         <div class="cuerpo">
-          <div class="sos" id="sos">
-            <button type="button" data-os="mac">Mac</button><button type="button" data-os="win">Windows</button><button type="button" data-os="linux" data-t="linux">Servidor Linux</button>
-          </div>
-          <p id="intro"></p>
           <div class="caja"><code id="cmd"></code><button type="button" id="copiar" data-t="copiar">Copiar</button></div>
           <div class="estado" id="estado"></div>
-          <p class="fino" id="fino"></p>
+          <p class="ayuda" id="ayuda"><button type="button" class="sutil" id="b-como"></button><button type="button" class="sutil" id="b-otro" data-t="otro_pc">¿Otro computador?</button></p>
+          <p class="como" id="como" hidden></p>
+          <div class="sos" id="sos" hidden>
+            <button type="button" data-os="mac">Mac</button><button type="button" data-os="win">Windows</button><button type="button" data-os="linux" data-t="linux">Servidor Linux</button>
+          </div>
         </div>
       </div>
     </div>
-    <footer class="mis-pie">
-      <p><b data-t="despues">Después</b><span data-t="prox">en Telegram, con Rubén: créalo, dale un cerebro, salúdalo y muéstrale tu marca</span></p>
-      <button type="button" class="sutil" id="volver" data-t="volver">← Volver</button>
-    </footer>
+    <footer class="mis-pie"><button type="button" class="sutil" id="volver" data-t="volver">← Volver</button></footer>
   </section>
 </main>
 
@@ -256,15 +263,18 @@
   // Spanish first (the page is for owners in Chile); English with the button, remembered on this browser. The Spanish texts
   // are the page's own (data-t); the rest are here.
   const T = { es: {
-    nace: "Nace tu Rubén",
-    intro_mac: "Abre la Terminal de tu Mac (<kbd>⌘</kbd> + <kbd>espacio</kbd>, escribe «Terminal», Enter) y pega esto:",
-    intro_win: "Abre PowerShell (tecla <kbd>Windows</kbd>, escribe «powershell», Enter) y pega esto:",
-    intro_linux: "En la consola de tu servidor (Ubuntu o Debian), pega esto:",
-    intro_codigo: "Tu código ya va adentro (sirve una vez). ",
-    fino: "Necesitas tu propia cuenta de Claude o ChatGPT (esa la pagas tú). Rubén vive en tu computador: tus cosas quedan contigo.",
-    movil: "Estás en el teléfono: esto se pega en el computador donde va a vivir Rubén. Abre turuben.cl ahí.",
+    d_mac: "Instala a Rubén en tu Mac.", d_win: "Instala a Rubén en tu computador.", d_linux: "Instala a Rubén en tu servidor.",
+    d_codigo: " Tu código ya va adentro.",
+    espera_mac: "Pégala en la Terminal y aprieta Enter", espera_win: "Pégala en PowerShell y aprieta Enter",
+    espera_linux: "Pégala en la consola de tu servidor y aprieta Enter",
+    b_como_mac: "¿Cómo abro la Terminal?", b_como_win: "¿Cómo abro PowerShell?", b_como_linux: "¿Qué servidor?",
+    como_mac: "Aprieta <kbd>⌘</kbd> + <kbd>espacio</kbd>, escribe «Terminal» y aprieta Enter.",
+    como_win: "Aprieta la tecla <kbd>Windows</kbd>, escribe «powershell» y aprieta Enter.",
+    como_linux: "Un servidor Ubuntu o Debian a tu nombre. La línea se corre como root.",
+    movil: "Esto se pega en el computador donde va a vivir Rubén: abre turuben.cl ahí.",
     copiado: "Copiado",
-    espera: "Esperando que pegues la línea y aprietes Enter",
+    todavia: (n) => `Primero instala a Rubén: «${n}» viene después.`,
+    antes: (n) => `Primero «${n}»: toca Continuar.`,
     pasos: { empezo: "Empezando…", python: "Bajando lo que Rubén necesita…", git: "Bajando lo que Rubén necesita…", taller: "Descargando a Rubén…", arranca: "Despertando a Rubén…" },
     listo: "¡Listo! Rubén ya está en tu computador.", continuar: "Continuar",
     abrio: "¡Listo! Rubén ya se abrió en otra pestaña de tu navegador.", irle: "Ir a Rubén",
@@ -272,24 +282,27 @@
     fallo: "Algo se trabó. La Terminal dice qué pasó. Vuelve a pegar la línea: no rompe nada.",
     libres: (d, c) => `${d} de ${c} cupos libres este mes`, lleno: "Este mes ya está lleno", otro: "English",
   }, en: {
-    taller: "Rubén's Workshop", h1: "Your AI helper for your <u>business</u>.",
+    h1: "Your AI helper for your <u>business</u>.",
     sub: "You text him on Telegram, like a person, and he does your business's work: your page, your reels, your customers.",
     c0: "Install it", c1: "Create it", c2: "His brain", c3: "Say hi", c4: "Your brand",
     empezar: "Start with Rubén", conjp: "Rather do it with JP? 30 days together in your business",
     uno: "30 days with JP, the founder of Rubén, working on your business. Day 1, two hours together; after that, chat all month. On day 30 it's running and you take it from there.",
     cupos: "6 spots a month", pagar: "Pay US$1.618 →",
-    sello: "Done!", k: "Mission 0 of 5", h2: "Give him a home", d: "Install Rubén on your computer: he lives there, and works for you from there.",
-    linux: "Linux server", copiar: "Copy", despues: "Next", prox: "on Telegram, with Rubén: create him, give him a brain, say hi and show him your brand", volver: "← Back",
+    sello: "Done!", k: "Mission 0 of 5", h2: "Give him a home",
+    linux: "Linux server", copiar: "Copy", otro_pc: "Another computer?", volver: "← Back",
     abierto: "Rubén installs on your computer, so his code is open:", github: "see it on GitHub",
-    nace: "Your Rubén is born",
-    intro_mac: "Open the Terminal on your Mac (<kbd>⌘</kbd> + <kbd>space</kbd>, type “Terminal”, Enter) and paste this:",
-    intro_win: "Open PowerShell (<kbd>Windows</kbd> key, type “powershell”, Enter) and paste this:",
-    intro_linux: "In your server's console (Ubuntu or Debian), paste this:",
-    intro_codigo: "Your code is already in it (it works once). ",
-    fino: "You need your own Claude or ChatGPT account (you pay for that one). Rubén lives on your computer: your stuff stays with you.",
-    movil: "You're on your phone: this gets pasted on the computer where Rubén will live. Open turuben.cl there.",
+    d_mac: "Install Rubén on your Mac.", d_win: "Install Rubén on your computer.", d_linux: "Install Rubén on your server.",
+    d_codigo: " Your code is already in it.",
+    espera_mac: "Paste it in the Terminal and press Enter", espera_win: "Paste it in PowerShell and press Enter",
+    espera_linux: "Paste it in your server's console and press Enter",
+    b_como_mac: "How do I open the Terminal?", b_como_win: "How do I open PowerShell?", b_como_linux: "What server?",
+    como_mac: "Press <kbd>⌘</kbd> + <kbd>space</kbd>, type “Terminal” and press Enter.",
+    como_win: "Press the <kbd>Windows</kbd> key, type “powershell” and press Enter.",
+    como_linux: "An Ubuntu or Debian server in your name. The line runs as root.",
+    movil: "This gets pasted on the computer where Rubén will live: open turuben.cl there.",
     copiado: "Copied",
-    espera: "Waiting for you to paste the line and press Enter",
+    todavia: (n) => `First install Rubén: “${n}” comes after.`,
+    antes: (n) => `First “${n}”: tap Continue.`,
     pasos: { empezo: "Starting…", python: "Getting what Rubén needs…", git: "Getting what Rubén needs…", taller: "Downloading Rubén…", arranca: "Waking Rubén up…" },
     listo: "Done! Rubén is on your computer.", continuar: "Continue",
     abrio: "Done! Rubén already opened in another tab of your browser.", irle: "Go to Rubén",
@@ -344,12 +357,14 @@
       e.innerHTML = `<p class="t">${BAJA}<span>${t("pasos")[p]}</span></p><div class="barra"><i></i></div>`;
       requestAnimationFrame(() => requestAnimationFrame(() => { const i = e.querySelector(".barra i"); if (i) i.style.width = AVANZA[p] + "%"; }));
     } else {
-      e.innerHTML = `<p class="escribe"><span>${t("espera")}</span><i><b></b><b></b><b></b></i></p>`;
+      e.innerHTML = MOVIL ? `<p>${t("movil")}</p>` : `<p class="escribe"><span>${t("espera_" + os)}</span><i><b></b><b></b><b></b></i></p>`;
     }
     // el riel: al terminar, la 0 queda lista y la tinta corre hasta la 1 (lo mismo que se ve al llegar al panel)
     const li = $("riel").children;
     li[0].className = hecho ? "hecha" : "actual"; li[0].querySelector(".pt").innerHTML = hecho ? TICK : "0";
     li[1].className = hecho ? "actual" : "";
+    [].forEach.call(li, (x, i) => x.querySelector("button").setAttribute("aria-disabled", i > (hecho ? 1 : 0)));
+    $("ayuda").hidden = hecho; if (hecho) $("como").hidden = $("sos").hidden = true;
     $("riel").style.setProperty("--p", hecho ? 0.25 : 0);
   }
   const panel = () => `http://localhost:${av.puerto || 4747}/`;
@@ -382,13 +397,12 @@
   // ───────── las dos vistas: la portada y la misión 0 (#instalar) ─────────
   function pintarLinea() {
     $("cmd").textContent = linea();
-    $("intro").innerHTML = (codigo ? t("intro_codigo") : "") + t("intro_" + os);
-    $("fino").textContent = MOVIL ? t("movil") : t("fino");
+    $("d").textContent = t("d_" + os) + (codigo ? t("d_codigo") : "");
+    $("b-como").textContent = t("b_como_" + os); $("como").innerHTML = t("como_" + os);
     $("sos").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.os === os));
   }
   function vista(mision) {
     $("portada").hidden = mision; $("mision").hidden = !mision;
-    $("logo-t").textContent = mision ? t("nace") : "Rubén";
     if (mision) { pintarLinea(); pintarEstado(); desde = Date.now(); mirar(); }
     else clearTimeout(sondeo);
   }
@@ -404,7 +418,29 @@
     history.replaceState(null, "", location.pathname + location.search); cambiar(false);
   });
   addEventListener("popstate", () => cambiar(location.hash === "#instalar"));
-  $("sos").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { os = b.dataset.os; pintarLinea(); } });
+  $("sos").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { os = b.dataset.os; pintarLinea(); pintarEstado(); } });
+  $("b-como").addEventListener("click", () => { $("como").hidden = !$("como").hidden; });
+  $("b-otro").addEventListener("click", () => { $("sos").hidden = !$("sos").hidden; });
+
+  // ───────── el riel: todo se puede apretar, pero lo que todavía no toca invita a hacer lo anterior ─────────
+  let avisoT = null;
+  function invitar(i) {
+    const li = $("riel").children, nombre = (k) => li[k].querySelector("small").textContent;
+    if (hecho && i === 1) { if (!av.abrio) location.assign(panel()); return; }
+    const toca = hecho ? 1 : 0;
+    li[toca].classList.remove("llama"); void li[toca].offsetWidth; li[toca].classList.add("llama");
+    if (i <= toca) { $(hecho ? "estado" : "copiar").focus?.(); return; }
+    $("aviso").textContent = hecho ? t("antes")(nombre(1)) : t("todavia")(nombre(i));
+    $("aviso").hidden = false;
+    clearTimeout(avisoT); avisoT = setTimeout(() => ($("aviso").hidden = true), 4200);
+  }
+  $("riel").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) invitar(+b.dataset.i); });
+  // en la portada, el camino lleva a la misión 0 (y si apretó otra, le dice por qué empieza por ahí)
+  $("camino").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    history.pushState(null, "", "#instalar"); empujo = true; cambiar(true);
+    if (+b.dataset.i > 0) setTimeout(() => invitar(+b.dataset.i), 650);
+  });
   $("copiar").addEventListener("click", async () => {
     try { await navigator.clipboard.writeText($("cmd").textContent); }
     catch { const r = document.createRange(); r.selectNodeContents($("cmd")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand("copy"); }
@@ -418,7 +454,6 @@
     document.querySelectorAll("[data-t]").forEach((e) => (e.innerHTML = t(e.dataset.t)));
     $("idioma").textContent = t("otro"); $("idioma").lang = idioma === "es" ? "en" : "es";
     if (cupos) $("libres").textContent = cupos.disponibles > 0 ? t("libres")(cupos.disponibles, cupos.cupos) : t("lleno");
-    $("logo-t").textContent = $("mision").hidden ? "Rubén" : t("nace");
     if (!$("mision").hidden) { pintarLinea(); pintarEstado(); }
   }
   $("idioma").addEventListener("click", () => {
