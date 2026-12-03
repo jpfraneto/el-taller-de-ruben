@@ -45,7 +45,7 @@ try:  # el bot propio del dueño (0.15). Mismo cuidado que hilo.py: un copiador 
 except ImportError:
     telegram = None
 
-VERSION = "0.15.1"
+VERSION = "0.15.2"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -522,6 +522,16 @@ def wa_suscribir(waba, token, ver):
 def es_ruben(c):
     """¿El WhatsApp es el de Rubén (El Taller, un número para todos)? Entonces el token no está aquí: todo pasa por el reparto."""
     return c["whatsapp"].get("via") == "ruben"
+
+
+def usa_reparto(c):
+    """¿Le llegan mensajes por la pasarela o el reparto? Con su bot propio (0.15) Rubén le pregunta directo a Telegram: el
+    reparto solo sigue para la pasarela propia, el WhatsApp o Instagram conectado por El Taller, o el bot compartido de antes."""
+    tm = c["taller_meta"]
+    if not tm.get("cliente") or not tm.get("clave"):
+        return False
+    return tm.get("tipo") == "propia" or c["whatsapp"].get("via") == "taller" or c["instagram"].get("via") == "taller" \
+        or not c["telegram"].get("token")
 
 
 def ruben(c, metodo, ruta, cuerpo=None, timeout=20):
@@ -2754,7 +2764,7 @@ def escuchar_taller():
     while True:
         c = cargar()
         tm = c["taller_meta"]
-        if not tm.get("cliente") or not tm.get("clave"):
+        if not usa_reparto(c):
             time.sleep(10)
             continue
         if not duenos_al_dia:
@@ -4084,7 +4094,7 @@ def estado():
     ]
     meta = [
         paso("conectar", "Conectar con Meta", bool(tm.get("cliente")),
-             ("Conectado el %s · %s" % (tm["conectado_en"], ("escuchando" if escuchando else "sin señal de El Taller" + (": " + tm["error"] if tm.get("error") else ""))))
+             ("Conectado el %s · %s" % (tm["conectado_en"], ("escuchando" if escuchando or not usa_reparto(c) else "sin señal de El Taller" + (": " + tm["error"] if tm.get("error") else ""))))
              if tm.get("cliente") else ("Esperando que conectes desde el teléfono…" if conexion_viva(c) else "Un toque: Instagram y WhatsApp, desde tu teléfono")),
     ] + ([] if tm.get("cliente") else [
         paso("app", "Tu app de Meta", bool(m["app_id"] and m["app_secret"]),
@@ -4248,7 +4258,7 @@ def panel_datos(c, cl, solo, escuchando):
         "negocio": {"nombre": n.get("nombre", ""), "dueno": n.get("dueno", ""), "carpeta": carpeta(c)},
         "foto": os.path.exists(os.path.join(PRIV, "foto.jpg")),
         "whatsapp": {"numero": w.get("numero", ""), "conectado": bool(w.get("verificado_en")), "nombre": w.get("nombre", ""), "ruben": es_ruben(c),
-                     "escuchando": escuchando or not tm.get("cliente")},
+                     "escuchando": escuchando or not usa_reparto(c)},
         "instagram": {"usuario": ig.get("usuario", ""), "conectado": bool(ig.get("verificado_en"))},
         "ia": ia,
         "misiones": misiones(c, ia),
