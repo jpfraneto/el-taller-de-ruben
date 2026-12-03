@@ -1,9 +1,10 @@
 #!/bin/bash
 # El Taller · una línea que deja todo andando y abre el panel en el navegador (Mac).
-#   curl -fsSL https://eltallerderuben.cl/instalar | bash                 (empieza de cero)
-#   curl -fsSL https://eltallerderuben.cl/instalar | bash -s K7P2-QX9M    (con el código de su espacio: empieza con su negocio)
+#   curl -fsSL https://turuben.cl/instalar | bash                 (empieza de cero)
+#   curl -fsSL https://turuben.cl/instalar | bash -s K7P2-QX9M    (con el código de su espacio: empieza con su negocio)
 # Baja su propio Python (no hace falta nada instalado), el panel, lo deja arrancando solo y lo abre.
-# Todo lo demás (Claude, el negocio, WhatsApp) se hace en el panel, con botones. Volver a correrla actualiza.
+# Todo lo demás (Claude, el negocio, WhatsApp) se hace en el panel, con botones. Volver a correrla actualiza: si ya
+# estaba y no falta nada, dice «Tu Rubén se actualizó» y no abre el panel.
 # Pruebas: TALLER_HOME=<carpeta> · TALLER_URL=<servidor.tar.gz> · TALLER_SIN_ARRANQUE=1 (sin launchd) · TALLER_NO_ABRIR=1
 #   TALLER_MAESTRO=<UMBRAL_SUR.md> (el negocio por escrito, sin código: para los ensayos)
 # (El instalador de antes, por terminal y con preguntas, quedó en os/install-terminal.sh: no se publica.)
@@ -41,12 +42,24 @@ main() {
   fi
   printf '  %s✓%s Python\n' "$V" "$R"
 
+  # ¿Ya estaba? Entonces esto es una actualización
+  local antes=0
+  [ -f "$base/.servidor/taller.py" ] && antes=1
+
   # El panel y el programa que atiende tu WhatsApp
-  curl -fsSL "${TALLER_URL:-https://eltallerderuben.cl/taller/servidor.tar.gz}" -o "$tmp/s.tgz"
+  curl -fsSL "${TALLER_URL:-https://turuben.cl/taller/servidor.tar.gz}" -o "$tmp/s.tgz"
   tar -xzf "$tmp/s.tgz" -C "$tmp"
   mkdir -p "$base/.servidor"
   cp -R "$tmp/servidor/." "$base/.servidor/"
   printf '  %s✓%s El Taller\n' "$V" "$R"
+
+  # Git: el historial del negocio (todo cambio se puede deshacer). Si el Mac no lo tiene, El Taller baja un git liviano
+  # (unos 24 MB) a ~/ElTaller/.git-mac: sin la ventana de Apple, sin clave y sin tocar el resto del computador.
+  if "$py" "$base/.servidor/taller.py" git >/dev/null 2>"$tmp/git.err"; then
+    printf '  %s✓%s Historial (para deshacer)\n' "$V" "$R"
+  else
+    printf '  %s!%s Historial: todavía no (%s). Rubén lo vuelve a intentar solo.\n' "$B" "$R" "$(tail -1 "$tmp/git.err")"
+  fi
 
   # ¿Vino con código? (curl … | bash -s K7P2-QX9M): el panel lo toma y baja el negocio desde su espacio en El Taller
   local codigo="${1:-${TALLER_CODIGO:-}}"
@@ -85,6 +98,20 @@ main() {
   fi
   printf '  %s✓%s Arranca solo\n' "$V" "$R"
 
+  # Una actualización sin nada pendiente (ni código, ni maestro, ni algo por hacer en el panel): no se abre nada
+  local version falta=""
+  version="$(sed -n 's/^VERSION = "\(.*\)"/\1/p' "$base/.servidor/taller.py" | head -1)"
+  if [ "$antes" = 1 ] && [ -z "$codigo" ] && [ -z "${TALLER_MAESTRO:-}" ]; then
+    if falta="$("$py" "$base/.servidor/taller.py" falta 2>/dev/null)"; then
+      printf '\n%sTu Rubén se actualizó%s (versión %s). Sigue trabajando como siempre: puedes cerrar esta ventana.\n\n' "$B" "$R" "$version"
+      return
+    fi
+    [ "${TALLER_NO_ABRIR:-0}" = 1 ] || open "$panel/"
+    printf '\n%sTu Rubén se actualizó%s (versión %s), pero falta %s.\nTe abrí el panel en tu navegador (%s) para terminarlo.\n\n' \
+      "$B" "$R" "$version" "$(printf '%s' "${falta:-algo}" | paste -sd ',' - | sed 's/,/ y /g')" "$panel"
+    return
+  fi
+
   [ "${TALLER_NO_ABRIR:-0}" = 1 ] || open "$panel/"
   printf '\n%sListo.%s El Taller se abrió en tu navegador (%s).\nPuedes cerrar esta ventana: todo lo demás se hace ahí.\n\n' "$B" "$R" "$panel"
 }
@@ -99,7 +126,7 @@ main() {
 linux() {
   local codigo="${1:-${TALLER_CODIGO:-}}" u=taller h=/home/taller
   if [ "$(id -u)" != 0 ]; then
-    printf '\nEn un servidor Linux esta línea se corre como root. Prueba:\n  curl -fsSL https://eltallerderuben.cl/instalar | sudo bash -s %s\n\n' "$codigo"; exit 1
+    printf '\nEn un servidor Linux esta línea se corre como root. Prueba:\n  curl -fsSL https://turuben.cl/instalar | sudo bash -s %s\n\n' "$codigo"; exit 1
   fi
   command -v apt-get >/dev/null || { printf '\nPor ahora El Taller se instala en Ubuntu o Debian.\n\n'; exit 1; }
   if [ -n "$codigo" ] && ! printf '%s' "$codigo" | grep -Eq '^[A-Za-z0-9-]{8,24}$'; then
@@ -147,7 +174,7 @@ except Exception: print(False)' "$1" | grep -q True
   # El Taller
   local base="$h/ElTaller" priv="$h/.config/eltaller" tmp
   tmp="$(mktemp -d)"; trap "rm -rf '$tmp'" EXIT
-  curl -fsSL "${TALLER_URL:-https://eltallerderuben.cl/taller/servidor.tar.gz}" -o "$tmp/s.tgz"
+  curl -fsSL "${TALLER_URL:-https://turuben.cl/taller/servidor.tar.gz}" -o "$tmp/s.tgz"
   tar -xzf "$tmp/s.tgz" -C "$tmp"
   install -d -o "$u" -g "$u" -m 700 "$base" "$h/.config" "$priv"
   install -d -o "$u" -g "$u" "$base/.servidor"

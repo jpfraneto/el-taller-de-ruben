@@ -60,7 +60,7 @@ function Instalar-ElTaller {
         Ok 'Git'
 
         # El Taller: el servidor, la hoja y lo que Rubén sabe hacer
-        $url = 'https://turuben.cl/taller/windows/servidor.tar.gz'  # (0.15 llega antes a Windows; publicar.sh lo devuelve al paquete de todos); if ($env:TALLER_URL) { $url = $env:TALLER_URL }
+        $url = 'https://turuben.cl/taller/servidor.tar.gz'; if ($env:TALLER_URL) { $url = $env:TALLER_URL }
         Bajar $url (Join-Path $tmp 's.tgz') ''
         & $tar -xzf (Join-Path $tmp 's.tgz') -C $tmp
         if ($LASTEXITCODE -ne 0) { Para 'No pude abrir El Taller. Vuelve a intentarlo en un rato.' }
