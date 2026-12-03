@@ -146,7 +146,7 @@
   .logo b { font: 400 24px/1 var(--hand); }
   .logo small { margin-top: -6px; font-size: 11.5px; color: var(--dim); }
   .logo.pronto .disco { opacity: .32; }
-  .nota { margin: 0; color: var(--dim); font-size: 13px; }
+  .nota, .cuerpo > .nota { margin: 0; color: var(--dim); font-size: 13px; }
   .saludo-g { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: center; }
   .qr-card { display: grid; justify-items: center; gap: 10px; padding: 14px; border-radius: 18px; background: #fff; box-shadow: 0 10px 26px rgba(70,45,10,.14); }
   .qr-card .qr { width: 112px; height: 112px; fill: #1c1c1e; }
@@ -159,7 +159,7 @@
   .tel-m .cab small { color: #6d7a63; font-size: 11.5px; margin-top: -3px; }
   .tel-m .desc { margin: 0 4px; padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,.85); font-size: 12px; text-align: center; }
   .tel-m .ini { margin: 4px 4px 0; padding: 10px; border-radius: 12px; background: #3390ec; color: #fff; font-weight: 600; text-align: center; }
-  .mano { margin: 0; font: 400 24px/1.1 var(--hand); }
+  .cuerpo > .mano { margin: 0; font: 400 24px/1.1 var(--hand); color: var(--ink); }
   .mano mark { background: linear-gradient(transparent 55%, rgba(243,195,58,.55) 55%); color: inherit; padding: 0 2px; }
   .ig-f { display: grid; gap: 14px; }
   .ig-f .pregunta { margin: 0; font-size: 18px; color: var(--mute); }
@@ -319,6 +319,7 @@
                 <div class="tg chat"><div class="tg-b">Use this token to access the HTTP API:<code>1234567890:AAE…</code></div></div></li>
             </ol>
             <div class="token-f"><span class="txt" data-t="token">Pega aquí tu token…</span><span class="btn chico"><span data-t="listo_b">Listo</span> →</span></div>
+            <p class="nota" data-t="nota1">Es la llave de tu Rubén: queda solo en este computador. Si pegas el mensaje entero de BotFather, también sirve.</p>
           </div>
         </div>
       </section>
@@ -349,6 +350,7 @@
                 <p class="desc" data-t="desc3">Soy tu Rubén, el Rubén de tu negocio. Toca Iniciar para saludarme.</p><div class="ini" data-t="iniciar">Iniciar</div></div>
             </div>
             <p class="mano" data-t="mano3">Escanea, ábrelo y toca <mark>Iniciar</mark>.</p>
+            <p class="nota" data-t="nota3">¿No pasó nada? Escríbele este código: <b>K7P2-QX9M</b>. Con él sabe que tú eres su dueño (vence en 30 minutos).</p>
           </div>
         </div>
       </section>
@@ -435,6 +437,8 @@
     k3: "Mission 3 of 5", h2_3: "Say hi on Telegram", d3: "", k4: "Mission 4 of 5", h2_4: "Your brand", d4: "",
     p1a: "Open Telegram and search for <b>@BotFather</b>.", p1b: "Send it <b>/newbot</b>.<small>It asks for a name for your Rubén and a username ending in “bot”.</small>",
     p1c: "Copy the <b>token</b> and paste it here.", token: "Paste your token here…", listo_b: "Done",
+    nota1: "It's your Rubén's key: it stays only on this computer. Pasting BotFather's whole message works too.",
+    nota3: "Nothing happened? Send it this code: <b>K7P2-QX9M</b>. That's how it knows you're its owner (expires in 30 minutes).",
     nota2: "Tap one. Rubén checks whether this computer has what it needs and installs it if not.", pronto: "soon",
     abrir: "Open", turuben: "Your Rubén", desc3: "I'm your Rubén, your business's Rubén. Tap Start to say hi.", iniciar: "Start",
     mano3: "Scan it, open it and tap <mark>Start</mark>.", preg4: "What's your business's Instagram?", listo4: "Done, your Rubén is ready",
