@@ -61,6 +61,16 @@ main() {
     printf '  %s!%s Historial: todavía no (%s). Rubén lo vuelve a intentar solo.\n' "$B" "$R" "$(tail -1 "$tmp/git.err")"
   fi
 
+  # ¿Ya corre en este Mac un bot de Telegram hecho a mano (como la Salvavidas)? Rubén lo toma: el mismo bot, sus dueños y su
+  # carpeta, donde está. Antes respalda la carpeta entera; si Rubén no queda escuchando, todo vuelve como estaba (más abajo).
+  local tomo=0
+  if [ "${TALLER_SIN_TOMAR:-0}" != 1 ]; then
+    local rt=0
+    "$py" "$base/.servidor/taller.py" tomar --sin-arrancar >"$tmp/tomar.out" 2>"$tmp/tomar.err" || rt=$?
+    if [ "$rt" = 0 ]; then tomo=1; fi
+    if [ -s "$tmp/tomar.out" ]; then grep -v '^\[20' "$tmp/tomar.out" | sed 's/^✓/  '"$V"'✓'"$R"'/; s/^\([^ ]\)/  \1/' || true; fi
+  fi
+
   # ¿Vino con código? (curl … | bash -s K7P2-QX9M): el panel lo toma y baja el negocio desde su espacio en El Taller
   local codigo="${1:-${TALLER_CODIGO:-}}"
   if [ -n "$codigo" ] && ! printf '%s' "$codigo" | grep -Eq '^[A-Za-z0-9-]{8,24}$'; then
@@ -94,9 +104,30 @@ main() {
   local vivo=0
   for _ in $(seq 1 30); do curl -fs -m 2 -o /dev/null "$panel/" && { vivo=1; break; }; sleep 1; done
   if [ "$vivo" != 1 ]; then
+    if [ "$tomo" = 1 ]; then  # su bot de antes no puede quedar apagado: vuelve como estaba
+      "$py" "$base/.servidor/taller.py" devolver >/dev/null 2>&1 || true
+      printf '\nTu bot de Telegram quedó como estaba antes.'
+    fi
     printf '\nEl panel no respondió en %s.\nMándale a JP lo que dice este archivo: ~/Library/Application Support/ElTaller/servidor.log\n\n' "$panel"; exit 1
   fi
   printf '  %s✓%s Arranca solo\n' "$V" "$R"
+
+  # El bot que tomó: ¿Rubén quedó escuchando? (si no, el de antes vuelve como estaba y lo dice)
+  if [ "$tomo" = 1 ]; then
+    local rv=0 abrir
+    "$py" "$base/.servidor/taller.py" tomar --verificar >"$tmp/verificar.out" 2>&1 || rv=$?
+    grep -v -e '^ABRIR ' -e '^\[20' "$tmp/verificar.out" | sed 's/^✓/  '"$V"'✓'"$R"'/' || true
+    abrir="$(sed -n 's/^ABRIR //p' "$tmp/verificar.out" | head -1)"
+    if [ "$rv" = 0 ]; then
+      if [ -n "$abrir" ] && [ "${TALLER_NO_ABRIR:-0}" != 1 ]; then open "$abrir"; fi
+      # sin una IA lista, Rubén no puede contestar: el panel se abre para elegirla
+      if ! falta="$("$py" "$base/.servidor/taller.py" falta 2>/dev/null)"; then
+        [ "${TALLER_NO_ABRIR:-0}" = 1 ] || open "$panel/"
+        printf 'Falta %s: te abrí el panel en tu navegador (%s).\n\n' "$(printf '%s' "${falta:-algo}" | paste -sd ',' - | sed 's/,/ y /g')" "$panel"
+      fi
+      return
+    fi
+  fi
 
   # Una actualización sin nada pendiente (ni código, ni maestro, ni algo por hacer en el panel): no se abre nada
   local version falta=""

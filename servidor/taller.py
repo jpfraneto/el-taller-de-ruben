@@ -44,7 +44,7 @@ try:  # el bot propio del dueño (0.15). Mismo cuidado que hilo.py: un copiador 
 except ImportError:
     telegram = None
 
-VERSION = "0.15.0"
+VERSION = "0.15.1"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -905,7 +905,11 @@ def llego(canal, de, mid, texto, media=None, ts=None, quien=""):
         evento("Dueño asociado por %s (%s)" % (canal, tapar(de)))
         anotar("conversacion.jsonl", de="sistema", canal=canal, texto="El dueño asoció este %s." % canal)
         avisar_pasarela_duenos(c)
-        if canal == "telegram" and not marca_lista(c):  # el saludo es siempre el mismo: sale al instante, sin esperar a la IA
+        if canal == "telegram" and os.path.exists(TOMA):  # un bot de antes que ahora es Rubén: ya se conocen, nada de día cero
+            saludo = SALUDO_TOMADO % (c["telegram"].get("nombre") or "tu Rubén")
+            enviar(c, canal, de, saludo)
+            anotar("conversacion.jsonl", de="amigo", canal=canal, texto=saludo)
+        elif canal == "telegram" and not marca_lista(c):  # el saludo es siempre el mismo: sale al instante, sin esperar a la IA
             saludo = SALUDO % ((c["negocio"].get("dueno") or "Hola").split()[0], c["telegram"].get("nombre") or "Rubén")
             if c["negocio"].get("instagram_dado"):  # ya lo escribió en El Taller
                 saludo = saludo.rsplit("\n\n", 1)[0] + "\n\nYa me pasaste el Instagram de tu negocio (@%s): lo estoy mirando y te cuento." % c["negocio"]["instagram_dado"]
@@ -2769,6 +2773,10 @@ def usuario_instagram(texto):
     return "" if u in ("hola", "dale", "okay", "listo", "bueno", "gracias", "espera", "ahora", "bien") else u
 
 
+SALUDO_TOMADO = ("¡Hola! Me actualicé 🙌 Sigo siendo %s, con tu misma carpeta y todo lo que hemos hecho. Lo nuevo: ahora me "
+                 "pides todo escribiendo normal, sin comandos. Por ejemplo: «mándame el link de mi página» o «publícala».")
+SIN_DUENO_TOMADO = ("¡Hola! Me actualicé y ahora soy tu Rubén, pero antes necesito saber que eres tú. En tu computador, donde "
+                    "pegaste la línea, aparece un código (algo como TALLER-K7P2-QX9M): escríbemelo aquí.")
 SIN_DUENO = ("¡Hola! Acabo de nacer y todavía no sé quién es mi dueño. Si eres tú, escríbeme el código que aparece en "
              "tu computador, en El Taller (es algo como K7P2-QX9M).")
 
@@ -2795,6 +2803,8 @@ def escuchar_telegram():
             updates = telegram.novedades(tg["token"], int(tg.get("offset") or 0))
         except telegram.Error as e:
             cambiar(lambda c2, e=e: c2["telegram"].update(error=str(e)[:200]))
+            if "onflict" in str(e):  # otro programa le pregunta al mismo bot: si es el de antes, se apaga de nuevo
+                vigilar_toma()
             time.sleep(espera)
             espera = min(60, espera * 2)
             continue
@@ -3041,7 +3051,7 @@ def tg_llego(x):
         codigo = x["start"] if x["start"] is not None else texto
         if not mismo_codigo(c, codigo):
             if not c["dueno"].get("telegram"):
-                telegram.enviar(c["telegram"]["token"], x["chat"], SIN_DUENO)
+                telegram.enviar(c["telegram"]["token"], x["chat"], SIN_DUENO_TOMADO if os.path.exists(TOMA) else SIN_DUENO)
             return  # su Rubén no le hace caso a nadie más
         nombre = x["nombre"] or "Dueño"
         if not c["negocio"].get("slug"):  # nace con un nombre provisorio: el de verdad lo aprende Rubén en «Tu marca»
@@ -3440,11 +3450,39 @@ def empezar_historial():
     if not d or os.path.isdir(os.path.join(d, ".git")) or not git_ok():
         return False
     subprocess.run(GIT + ["init", "-q"], cwd=d)
+    fuera_del_historial(d)
     subprocess.run(GIT + ["add", "-A"], cwd=d)
     subprocess.run(GIT + ["-c", "user.name=El Taller", "-c", "user.email=taller@eltaller.local", "commit", "-q", "-m",
                           "El historial empieza"], cwd=d, stdout=subprocess.DEVNULL)
     evento("El historial de tu negocio empezó: todo cambio se puede deshacer")
     return True
+
+
+FUERA_DEL_HISTORIAL = ["*.env", ".env", ".env.*", ".dev.vars", "*.pem", "*.key", "node_modules/", ".venv/", "venv/",
+                       "__pycache__/", ".wrangler/", ".DS_Store", ".historial/"]
+
+
+def fuera_del_historial(d):
+    """Lo que el historial no guarda, sin tocar los archivos del dueño (va en .git/info/exclude, que es solo de este
+    computador): secretos, lo que se reinstala y los archivos de más de 50 MB (los videos siguen en su carpeta; con ellos
+    el historial se vuelve lento). Importa en una carpeta de antes (un bot tomado), que llega con de todo."""
+    grandes = []
+    for raiz, dirs, archivos in os.walk(d):
+        dirs[:] = [x for x in dirs if x != ".git" and x + "/" not in FUERA_DEL_HISTORIAL]
+        for a in archivos:
+            p = os.path.join(raiz, a)
+            try:
+                if os.path.getsize(p) > 50 * 1024 * 1024:
+                    grandes.append("/" + re.sub(r"([*?\[\]\\])", r"\\\1", os.path.relpath(p, d)))
+            except OSError:
+                pass
+    try:
+        os.makedirs(os.path.join(d, ".git", "info"), exist_ok=True)
+        with open(os.path.join(d, ".git", "info", "exclude"), "a", encoding="utf-8") as f:
+            f.write("\n# El Taller: fuera del historial (secretos, lo que se reinstala, archivos muy grandes)\n"
+                    + "\n".join(FUERA_DEL_HISTORIAL + grandes) + "\n")
+    except OSError as e:
+        evento("No pude dejar fuera del historial los secretos de %s: %s" % (d, e), "aviso")
 
 
 def esperar_historial():
@@ -5362,6 +5400,596 @@ def cli_adoptar(args):
     return 0
 
 
+# ───────────────────────── un bot de antes en este Mac: la línea lo encuentra y lo vuelve este Rubén ─────────────────────────
+# 2026-12-02 (la Salvavidas de Trini): un bot de Telegram hecho a mano (con Codex o Claude, en Python o Node) que ya corre en
+# este Mac. La línea de instalación lo encuentra (lo que corre por su cuenta: un LaunchAgent o un proceso), respalda su carpeta,
+# lo apaga y deja a este Rubén con el mismo bot, sus dueños y su carpeta, donde está. Sin tocar su código ni sus archivos.
+# Si Rubén no queda escuchando, todo vuelve como estaba (devolver_toma). Si el de antes se vuelve a encender, Rubén lo apaga.
+TOKEN_EN_TEXTO = re.compile(r"(?<![\w:])(\d{6,12}:[A-Za-z0-9_-]{30,})(?![\w-])")
+CLAVES_DUENOS = re.compile(r"ALLOW|PERMIT|OWNER|ADMIN|DUEN|AUTORIZ|AUTHORI|WHITELIST|USER_?IDS?\b|CHAT_?IDS?\b", re.I)
+NO_SON_DUENOS = re.compile(r"TOKEN|TIMEOUT|PORT|LIMIT|MAX|MIN|SIZE|INTERVAL|DELAY|TTL|SECRET|KEY", re.I)
+INTERPRETES = re.compile(r"^(python[\d.]*|Python|node|nodejs|bun|deno|ruby|php|tsx|ts-node)$")
+FUENTES = (".py", ".js", ".mjs", ".cjs", ".ts", ".rb", ".sh")
+SOBRA_RESPALDO = {"node_modules", ".venv", "venv", "__pycache__", ".wrangler", ".cache", ".next", ".turbo"}
+BOTS_DE_EL_TALLER = {"elgalponderubenbot"}  # el Rubén de todos: lo atiende el reparto, nunca un Mac
+TOMA = os.path.join(PRIV, "toma.json")  # cómo estaba el bot de antes: para devolverlo y para que no vuelva a encenderse
+_toma_vigilada = {"en": 0.0}
+
+
+def _texto(p, tope=1_000_000):
+    try:
+        if os.path.getsize(p) > tope:
+            return ""
+        with open(p, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def _dentro_de_casa(p):
+    casa = os.path.realpath(HOME)
+    p = os.path.realpath(p)
+    return p.startswith(casa + os.sep) and not p.startswith((os.path.realpath(AQUI), os.path.realpath(BASE) + os.sep + "."))
+
+
+def _cwd_de(pid):
+    r = subprocess.run(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], capture_output=True, text=True)
+    return next((x[1:] for x in r.stdout.splitlines() if x.startswith("n")), "")
+
+
+def _entorno_de(pid):
+    """Del entorno de un proceso, solo lo que importa aquí: tokens de bots y listas de dueños (macOS: ps -E, del mismo usuario)."""
+    r = subprocess.run(["ps", "-E", "-ww", "-p", str(pid), "-o", "command="], capture_output=True, text=True)
+    env = {}
+    for t in r.stdout.split():
+        k, igual, v = t.partition("=")
+        if igual and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k) and (TOKEN_EN_TEXTO.search(v) or CLAVES_DUENOS.search(k)):
+            env[k] = v
+    return env
+
+
+def _programa(args, cwd):
+    """El archivo que corre (bot.py en «python3 -u bot.py»), o "" (python -m algo, un binario)."""
+    if not args:
+        return ""
+    resto = args[1:] if INTERPRETES.match(os.path.basename(args[0])) else args[:1]
+    for a in resto:
+        if a.startswith("-"):
+            if a == "-m":
+                return ""
+            continue
+        p = a if os.path.isabs(a) else os.path.join(cwd or HOME, a)
+        return os.path.realpath(p) if os.path.isfile(p) else ""
+    return ""
+
+
+def _corredores():
+    """Lo que corre en este Mac por su cuenta con un programa del usuario: sus LaunchAgents y sus procesos. Un proceso que
+    lanzó un LaunchAgent (directo o con un run.sh de por medio) es parte de ese LaunchAgent: apagarlo es apagar los dos."""
+    import plistlib
+    out = []
+    agentes = os.path.join(HOME, "Library", "LaunchAgents")
+    try:
+        nombres = sorted(os.listdir(agentes))
+    except OSError:
+        nombres = []
+    for n in nombres:
+        if not n.endswith(".plist") or n.startswith(("com.eltaller.", "com.apple.")):
+            continue
+        p = os.path.join(agentes, n)
+        try:
+            with open(p, "rb") as f:
+                d = plistlib.load(f)
+            args = [str(a) for a in (d.get("ProgramArguments") or ([d["Program"]] if d.get("Program") else []))]
+        except Exception:  # noqa: BLE001
+            continue
+        if not args:
+            continue
+        cwd = str(d.get("WorkingDirectory") or HOME)
+        label = str(d.get("Label") or n[:-6])
+        r = subprocess.run(["launchctl", "print", "gui/%d/%s" % (os.getuid(), label)], capture_output=True, text=True)
+        pid = re.search(r"^\s*pid = (\d+)", r.stdout, re.M)
+        prog = _programa(args, cwd)
+        out.append({"launchd": p, "label": label, "args": args, "cwd": cwd, "programa": prog if prog and _dentro_de_casa(prog) else "",
+                    "programas": [prog] if prog and _dentro_de_casa(prog) else [], "vivo": r.returncode == 0,
+                    "pid": int(pid.group(1)) if pid else 0, "pids": [int(pid.group(1))] if pid else [],
+                    "env": {str(k): str(v) for k, v in (d.get("EnvironmentVariables") or {}).items()}})
+    r = subprocess.run(["ps", "-axww", "-o", "pid=,ppid=,uid=,command="], capture_output=True, text=True)
+    padre, filas = {}, []
+    for linea in r.stdout.splitlines():
+        partes = linea.split(None, 3)
+        if len(partes) == 4 and partes[0].isdigit() and partes[1].isdigit():
+            padre[int(partes[0])] = int(partes[1])
+            if partes[2] == str(os.getuid()) and int(partes[0]) != os.getpid():
+                filas.append((int(partes[0]), partes[3].split()))
+    de_launchd = {x["pid"]: x for x in out if x["pid"]}
+    for pid, args in filas:
+        if not INTERPRETES.match(os.path.basename(args[0])):
+            continue
+        cwd = _cwd_de(pid)
+        prog = _programa(args, cwd)
+        if not (prog and _dentro_de_casa(prog) or not prog and cwd and _dentro_de_casa(cwd)):
+            continue
+        a, ya = pid, None
+        for _ in range(20):  # ¿lo lanzó un LaunchAgent? (subiendo por sus padres)
+            if a in de_launchd:
+                ya = de_launchd[a]
+                break
+            a = padre.get(a, 1)
+            if a <= 1:
+                break
+        if ya:
+            ya["pids"] = sorted(set(ya["pids"] + [pid]))
+            ya["env"].update(_entorno_de(pid))
+            if prog and prog not in ya["programas"]:
+                ya["programas"].append(prog)
+            if not ya["programa"]:
+                ya["programa"], ya["cwd"] = prog, cwd or ya["cwd"]
+            continue
+        out.append({"pid": pid, "pids": [pid], "args": args, "cwd": cwd, "programa": prog, "programas": [prog] if prog else [],
+                    "vivo": True, "env": _entorno_de(pid)})
+    # un LaunchAgent cuenta si su programa (o lo que lanzó) es del usuario
+    return [x for x in out if x["programas"] or x["cwd"] and _dentro_de_casa(x["cwd"]) and not x.get("launchd")]
+
+
+def _carpeta_del_bot(cor, textos):
+    """Su carpeta de trabajo: la que su código nombra (con AGENTS.md o CLAUDE.md), o la más cercana con instrucciones o con
+    git, subiendo desde su programa. Nunca la casa entera ni El Taller."""
+    def con_instrucciones(d):
+        return any(os.path.isfile(os.path.join(d, x)) for x in ("AGENTS.md", "CLAUDE.md"))
+    nombradas = set()
+    for t in textos + list(cor["env"].values()):
+        for m in re.finditer(r"""["'=]\s*((?:~|/Users/)[^"'\n]+?)\s*["'\n]""", t + "\n"):
+            d = os.path.realpath(os.path.expanduser(m.group(1).rstrip("/")))
+            if os.path.isdir(d) and _dentro_de_casa(d) and con_instrucciones(d):
+                nombradas.add(d)
+    if len(nombradas) == 1:
+        return nombradas.pop()
+    inicio = [os.path.dirname(cor["programa"])] if cor["programa"] else []
+    inicio.append(cor["cwd"])
+    for prueba in (con_instrucciones, lambda d: os.path.isdir(os.path.join(d, ".git"))):
+        for d in inicio:
+            d = os.path.realpath(d)
+            while _dentro_de_casa(d):
+                if prueba(d):
+                    return d
+                d = os.path.dirname(d)
+    d = os.path.realpath(inicio[0])
+    return d if _dentro_de_casa(d) else ""
+
+
+def _mirar_corredor(cor):
+    """Lo que dice su código y su configuración: tokens, dueños (ids de Telegram), su IA y sus comandos de antes."""
+    dir_ = os.path.dirname(cor["programa"]) if cor["programa"] else cor["cwd"]
+    fuentes = [cor["programa"]] if cor["programa"] else []
+    try:
+        fuentes += [os.path.join(dir_, x) for x in sorted(os.listdir(dir_))[:200] if x.endswith(FUENTES)]
+    except OSError:
+        pass
+    fuentes = list(dict.fromkeys(fuentes))[:40]
+    codigo = {p: _texto(p) for p in fuentes}
+    config = []
+    for d in {dir_, os.path.realpath(cor["cwd"] or dir_)}:
+        while _dentro_de_casa(d):
+            try:
+                config += [os.path.join(d, x) for x in os.listdir(d) if x in (".env", ".dev.vars", "config.json", "config.toml",
+                                                                                "settings.json") or x.startswith(".env.") or x.endswith(".env")]
+            except OSError:
+                pass
+            d = os.path.dirname(d)
+    todo = "\n".join(codigo.values())
+    for raiz in (os.path.join(HOME, ".config"),):  # ~/.config/<algo>/<su>.env, si su código lo nombra (como umbralsur.env)
+        try:
+            for a in os.listdir(raiz):
+                sub = os.path.join(raiz, a)
+                for x in (os.listdir(sub) if os.path.isdir(sub) else []):
+                    if x.endswith(".env") and x in todo:
+                        config.append(os.path.join(sub, x))
+        except OSError:
+            pass
+    for m in re.finditer(r"""["']((?:~|/Users/)[^"'\n]+?\.(?:env|json|toml))["']""", todo):
+        p = os.path.realpath(os.path.expanduser(m.group(1)))
+        if os.path.isfile(p) and _dentro_de_casa(p):
+            config.append(p)
+    config = list(dict.fromkeys(config))
+    textos = list(codigo.values()) + [_texto(p, 200_000) for p in config]
+    tokens = {m.group(1) for t in textos + list(cor["env"].values()) for m in TOKEN_EN_TEXTO.finditer(t)}
+    duenos, nombres = [], {}
+    lineas = ["%s=%s" % kv for kv in cor["env"].items()] + [l_ for t in textos for l_ in t.splitlines()]
+    for l_ in lineas:
+        m = re.match(r"""\s*(?:export\s+|const\s+|let\s+|var\s+)?["']?([A-Za-z_][A-Za-z0-9_]*)["']?\s*[:=]\s*(.+)""", l_)
+        if not m or not CLAVES_DUENOS.search(m.group(1)) or NO_SON_DUENOS.search(m.group(1)):
+            continue
+        for i_, n in re.findall(r"(?<![\d:-])(\d{5,15})(?:\s*:\s*([^,\]\)\}\"'\n]+))?", m.group(2)):
+            if i_ not in duenos and not any(t.startswith(i_ + ":") for t in tokens):
+                duenos.append(i_)
+                if n.strip():
+                    nombres[i_] = n.strip()
+    motor = ""
+    cuenta = {x: len(re.findall(r"\b%s\b" % x, todo, re.I)) for x in ("codex", "claude")}
+    if max(cuenta.values()):
+        motor = max(cuenta, key=cuenta.get)
+    comandos = sorted(set(re.findall(r"""(?:["'`]/|CommandHandler\(\s*["']|\.command\(\s*["'])([a-z_]{2,20})\b""", todo)))[:20]
+    return {"tokens": tokens, "duenos": duenos, "nombres": nombres, "motor": motor, "comandos": comandos,
+            "fuentes": fuentes, "carpeta": _carpeta_del_bot(cor, textos), "codigo": codigo}
+
+
+def _tokens_de_el_taller():
+    """Los bots que ya son Rubén en este computador (de todos sus Rubén): esos nunca se toman."""
+    out = set()
+    for r in rubenes_todos():
+        try:
+            with open(os.path.join(r["priv"], "config.json"), encoding="utf-8") as f:
+                t = (json.load(f).get("telegram") or {}).get("token")
+            if t:
+                out.add(t)
+        except (OSError, ValueError):
+            pass
+    return out
+
+
+def buscar_bots_de_antes():
+    """Los bots de Telegram hechos a mano que corren ahora en este Mac. Uno por bot (un bot puede correr de dos formas)."""
+    if sys.platform != "darwin" or not telegram:
+        return []
+    telegram.configurar()
+    nuestros, bots = _tokens_de_el_taller(), {}
+    for cor in _corredores():
+        mirado = _mirar_corredor(cor)
+        for tok in mirado["tokens"] - nuestros:
+            if tok not in bots:
+                try:
+                    b = telegram.yo(tok)
+                    gancho = (telegram.llamar(tok, "getWebhookInfo", timeout=15) or {}).get("url")
+                except telegram.Error:
+                    continue
+                if gancho or (b.get("username") or "").lower() in BOTS_DE_EL_TALLER:
+                    continue  # lo atiende un servidor (un webhook), no un programa de este Mac
+                bots[tok] = {"token": tok, "bot": b.get("username", ""), "nombre": b.get("first_name", ""), "id": str(b.get("id", "")),
+                             "corredores": [], "mirado": []}
+            bots[tok]["corredores"].append(cor)
+            bots[tok]["mirado"].append(mirado)
+    # solo los que están corriendo: un LaunchAgent viejo que nadie enciende no es el bot de nadie
+    return [b for b in bots.values() if any(c_["vivo"] for c_ in b["corredores"])]
+
+
+def apagar_de_antes(toma, mover=True):
+    """Apaga el bot de antes: sus LaunchAgents (y los saca de ~/Library/LaunchAgents, al respaldo, para que no vuelvan al
+    iniciar sesión) y cualquier proceso que corra su programa, aunque alguien lo haya vuelto a abrir. Devuelve cuántos apagó."""
+    n = 0
+    for x in toma["corredores"]:
+        if x.get("label"):
+            if subprocess.run(["launchctl", "bootout", "gui/%d/%s" % (os.getuid(), x["label"])], capture_output=True).returncode == 0:
+                n += 1
+            if mover and x.get("launchd") and os.path.exists(x["launchd"]):
+                destino = os.path.join(toma["respaldo"], os.path.basename(x["launchd"]))
+                shutil.move(x["launchd"], destino)
+                x["movido_a"] = destino
+    cuales = {p for x in toma["corredores"] for p in (x.get("programas") or [x.get("programa")]) if p}
+    r = subprocess.run(["ps", "-axww", "-o", "pid=,uid=,command="], capture_output=True, text=True)
+    pids = []
+    for linea in r.stdout.splitlines():
+        partes = linea.split(None, 2)
+        if len(partes) == 3 and partes[1] == str(os.getuid()) and int(partes[0]) != os.getpid():
+            args = partes[2].split()
+            if INTERPRETES.match(os.path.basename(args[0])) and _programa(args, _cwd_de(int(partes[0]))) in cuales:
+                pids.append(int(partes[0]))
+    for p in pids:
+        try:
+            os.kill(p, signal.SIGTERM)
+        except OSError:
+            pass
+    for _ in range(25):
+        if not any(_vive(p) for p in pids):
+            break
+        time.sleep(.2)
+    for p in pids:
+        if _vive(p):
+            try:
+                os.kill(p, signal.SIGKILL)
+            except OSError:
+                pass
+    return n + len(pids)
+
+
+def _vive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def respaldar_carpeta(d, destino):
+    """La carpeta del negocio entera en un .tar.gz (menos lo que se reinstala: node_modules, .venv…), antes de tocar nada.
+    Si el disco no alcanza, deja fuera los archivos de más de 100 MB (siguen en su lugar) y lo dice."""
+    import tarfile
+    total, grandes = 0, []
+    for raiz, dirs, archivos in os.walk(d):
+        dirs[:] = [x for x in dirs if x not in SOBRA_RESPALDO]
+        for a in archivos:
+            try:
+                s = os.path.getsize(os.path.join(raiz, a))
+            except OSError:
+                continue
+            total += s
+            if s > 100 * 1024 * 1024:
+                grandes.append(os.path.join(raiz, a))
+    sin_grandes = total * 1.1 > shutil.disk_usage(destino).free * .5
+    fuera = set(grandes) if sin_grandes else set()
+
+    def filtro(ti):
+        if set(ti.name.split("/")) & SOBRA_RESPALDO or os.path.join(os.path.dirname(d), ti.name) in fuera:
+            return None
+        return ti
+    ruta = os.path.join(destino, "carpeta.tar.gz")
+    with tarfile.open(ruta, "w:gz", compresslevel=1) as t:
+        t.add(d, arcname=os.path.basename(d), filter=filtro)
+    with tarfile.open(ruta) as t:  # que se pueda leer entero antes de seguir
+        n = sum(1 for _ in t)
+    return {"ruta": ruta, "archivos": n, "bytes": os.path.getsize(ruta), "fuera": sorted(fuera)}
+
+
+def _antes_md(b, carpeta_, mirado):
+    """Lo que el Rubén nuevo sabe del bot de antes: dónde está su código, sus comandos y las instrucciones que llevaba."""
+    prog = next((m_ for m_ in mirado["fuentes"]), "")
+    dentro = prog and os.path.realpath(prog).startswith(os.path.realpath(carpeta_) + os.sep)
+    t = ["Antes, @%s («%s») era un programa hecho a mano que corría en este computador: %s. Ya está apagado (no lo corras ni "
+         "lo cambies): ahora el bot eres tú, con el mismo chat y la misma carpeta." % (b["bot"], b["nombre"], prog or "(sin archivo)")]
+    if dentro:
+        t.append("Su código sigue en tu carpeta: `%s`. Si te piden algo que él hacía y no sabes cómo, míralo ahí."
+                 % os.path.relpath(prog, carpeta_))
+    if mirado["comandos"]:
+        t.append("Sus comandos eran: %s. Si te escriben uno, es un pedido: hazlo tú." % ", ".join("/" + x for x in mirado["comandos"]))
+    largos = []
+    for txt in mirado["codigo"].values():
+        for m in re.finditer(r'"""(.*?)"""|\'\'\'(.*?)\'\'\'|`([^`]*)`', txt, re.S):
+            s = next(g for g in m.groups() if g is not None)
+            if len(s) > 300 and re.search(r"\b(eres|you are|tu trabajo|responde|instrucciones|nunca|siempre)\b", s, re.I):
+                largos.append(s.strip())
+    if largos:
+        t.append("Las instrucciones que llevaba en su código:\n\n" + max(largos, key=len)[:15000])
+    return "\n\n".join(t) + "\n"
+
+
+def tomar_bot(sin_arrancar=False):
+    """`taller.py tomar`: si en este Mac corre un bot de Telegram hecho a mano, este Rubén pasa a ser ese bot.
+    Salida: 0 lo tomó · 1 no hay nada que tomar · 3 hay algo pero no lo toma (lo dice) · 4 algo falló (nada cambió)."""
+    if os.path.exists(TOMA):
+        with open(TOMA, encoding="utf-8") as f:
+            t_ = json.load(f)
+        if t_.get("verificado"):
+            print("✓ @%s ya es tu Rubén" % t_.get("bot"))
+            return 1
+        print("✓ Sigo con @%s, que quedó a medio tomar" % t_.get("bot"))  # (se cortó a la mitad: falta encender y revisar)
+        if not sin_arrancar:
+            arranque()
+            return verificar_toma()
+        return 0
+    bots = buscar_bots_de_antes()
+    if not bots:
+        return 1
+    if len(bots) > 1:
+        print("Encontré %d bots de Telegram corriendo en este computador (%s): no sé cuál es tu Rubén, así que no toqué ninguno. "
+              "Escríbele a JP: +56 9 8549 1126" % (len(bots), ", ".join("@" + b["bot"] for b in bots)))
+        return 3
+    b = bots[0]
+    c = cargar()
+    carpetas = {m_["carpeta"] for m_ in b["mirado"] if m_["carpeta"]}
+    carpeta_ = sorted(carpetas, key=len)[0] if carpetas else ""
+    if not carpeta_:
+        print("Encontré a @%s, pero no su carpeta: no lo toqué. Escríbele a JP: +56 9 8549 1126" % b["bot"])
+        return 3
+    if c["telegram"].get("token") and c["telegram"]["token"] != b["token"]:
+        print("Encontré a @%s, pero tu Rubén ya tiene su bot (@%s): no lo toqué." % (b["bot"], c["telegram"].get("bot")))
+        return 3
+    if carpeta(c) and os.path.realpath(carpeta(c)) != carpeta_ and (c["dueno"].get("telegram") or c["dueno"].get("whatsapp")):
+        print("Encontré a @%s, pero tu Rubén ya trabaja para %s: no lo toqué." % (b["bot"], c["negocio"].get("nombre")))
+        return 3
+    mirado = max(b["mirado"], key=lambda m_: len(m_["duenos"]) + (m_["carpeta"] == carpeta_))
+    duenos, nombres = [], {}
+    for i_ in dict.fromkeys(i_ for m_ in b["mirado"] for i_ in m_["duenos"]):  # solo quien ya le habló al bot en privado
+        try:
+            ch = telegram.llamar(b["token"], "getChat", {"chat_id": int(i_)}, timeout=15) or {}
+        except telegram.Error:
+            continue
+        if ch.get("type") == "private":
+            duenos.append(i_)
+            nombres[i_] = next((m_["nombres"][i_] for m_ in b["mirado"] if m_["nombres"].get(i_)), "") or \
+                " ".join(x for x in (ch.get("first_name"), ch.get("last_name")) if x) or i_
+    # 1. el respaldo: su carpeta, cómo corría y la configuración de este Rubén, antes de cambiar nada
+    respaldo = os.path.join(BASE, ".respaldos", "%s-%s" % (time.strftime("%Y-%m-%d-%H%M%S"), b["bot"]))
+    os.makedirs(respaldo, mode=0o700)
+    os.chmod(os.path.join(BASE, ".respaldos"), 0o700)
+    try:
+        r = respaldar_carpeta(carpeta_, respaldo)
+    except Exception as e:  # noqa: BLE001
+        shutil.rmtree(respaldo, ignore_errors=True)
+        print("Encontré a @%s, pero no pude respaldar su carpeta (%s): no lo toqué." % (b["bot"], e))
+        return 4
+    if os.path.exists(CONFIG):
+        shutil.copy2(CONFIG, os.path.join(respaldo, "config-el-taller.json"))
+    antes_md = os.path.join(PRIV, "antes.md")
+    if os.path.exists(antes_md):
+        shutil.copy2(antes_md, os.path.join(respaldo, "antes-el-taller.md"))
+    corredores = [{k: v for k, v in x.items() if k in ("launchd", "label", "args", "cwd", "programa", "programas", "env")} for x in b["corredores"]]
+    toma = {"bot": b["bot"], "id": b["id"], "carpeta": carpeta_, "respaldo": respaldo, "corredores": corredores,
+            "en": ahora(), "t": time.time(), "verificado": False, "duenos": duenos}
+    fd = os.open(TOMA, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(toma, f, ensure_ascii=False, indent=2)
+    # 2. este Rubén se detiene mientras cambia su configuración (si no, la pisaría al guardar la suya)
+    if sys.platform == "darwin":
+        subprocess.run(["launchctl", "bootout", "gui/%d/%s" % (os.getuid(), LABEL)], capture_output=True)
+    # 3. el de antes se apaga (sus LaunchAgents quedan en el respaldo, para devolverlos)
+    apagar_de_antes(toma)
+    with open(TOMA, "w", encoding="utf-8") as f:
+        json.dump(toma, f, ensure_ascii=False, indent=2)
+    # 4. este Rubén es ese bot: el mismo token, sus dueños, su carpeta donde está, su IA
+    try:
+        with open(os.path.join(carpeta_, "AGENTS.md"), encoding="utf-8") as f:
+            titulo = re.match(r"#\s*(.+)", f.read())
+        nombre = re.split(r"\s+[·|—-]\s+", titulo.group(1).strip())[0] if titulo else ""
+    except OSError:
+        nombre = ""
+    nombre = nombre or os.path.basename(carpeta_)
+    ia = {x["id"]: x for x in ias(c)["lista"]}
+    agente = mirado["motor"] if ia.get(mirado["motor"], {}).get("sesion") else (
+        agente_de(c) if ia.get(agente_de(c), {}).get("sesion") else next((k for k, x in ia.items() if x.get("sesion")), agente_de(c)))
+
+    def poner(c2):
+        c2["telegram"].update(token=b["token"], bot=b["bot"], nombre=b["nombre"], id=b["id"], offset=0, verificado_en=ahora(),
+                              respondio_en=ahora(), error="", preparado="", escuchando_en=0)
+        if duenos:
+            c2["dueno"]["telegram"] = duenos
+            c2["dueno"]["nombres"] = dict(c2["dueno"].get("nombres") or {}, **nombres)
+        c2["negocio"] = {"slug": slug(nombre), "nombre": nombre, "dueno": nombres.get(duenos[0], "") if duenos else "",
+                         "carpeta": carpeta_, "creado": time.strftime("%Y-%m-%d"), "adoptado": mirado["fuentes"][0] if mirado["fuentes"] else b["bot"]}
+        c2.update(agente=agente, encendido=True)
+    cambiar(poner)
+    with open(antes_md, "w", encoding="utf-8") as f:
+        f.write(_antes_md(b, carpeta_, mirado))
+    instrucciones(carpeta_)
+    evento("Tomé a @%s (el bot de antes de este computador): ahora es este Rubén. Respaldo: %s" % (b["bot"], respaldo))
+    print("✓ Encontré a tu bot @%s: ahora es tu Rubén, con la misma carpeta (%s)" % (b["bot"], carpeta_.replace(HOME, "~")))
+    print("✓ Tu carpeta quedó respaldada antes de cambiar nada (%d archivos, en %s)" % (r["archivos"], respaldo.replace(HOME, "~")))
+    if r["fuera"]:
+        print("  (sin %d archivos muy grandes, que siguen en su lugar: el disco no alcanzaba)" % len(r["fuera"]))
+    if not sin_arrancar:
+        arranque()
+        return verificar_toma()
+    return 0
+
+
+def verificar_toma(espera=100):
+    """Después de encender: ¿Rubén quedó escuchando al bot? Si el de antes sigue (Telegram dice «Conflict»), lo apaga de nuevo.
+    Si no queda escuchando, todo vuelve como estaba. Con dueños conocidos, Rubén les escribe; si no, el código para el dueño."""
+    with open(TOMA, encoding="utf-8") as f:
+        toma = json.load(f)
+    t0 = time.time()
+    ok = False
+    while time.time() - t0 < espera:
+        tg = cargar()["telegram"]
+        if float(tg.get("escuchando_en") or 0) > t0 - 2 and not tg.get("error"):
+            ok = True
+            break
+        if "onflict" in (tg.get("error") or ""):
+            apagar_de_antes(toma, mover=False)
+        time.sleep(2)
+    aviso = False
+    while ok and time.time() - t0 < espera + 180:  # y que pueda abrir su carpeta (el Mac pregunta por el Escritorio y Documentos)
+        cl = cargar().get("carpeta_lee") or {}
+        if float(cl.get("en") or 0) >= float(toma.get("t") or 0) and cl.get("ok"):
+            break
+        if cl.get("ok") is False and not aviso:
+            print("Tu Mac va a preguntar si Rubén puede abrir tu carpeta: toca «Permitir».")
+            aviso = True
+        time.sleep(2)
+    else:
+        if ok:
+            ok = False
+            cambiar(lambda c2: c2["telegram"].update(error="no puede abrir la carpeta %s" % toma["carpeta"]))
+    if not ok:
+        error = cargar()["telegram"].get("error") or "no alcanzó a escuchar"
+        devolver_toma()
+        print("Tu bot @%s quedó como estaba: Rubén no alcanzó a quedar a cargo (%s). Escríbele a JP: +56 9 8549 1126"
+              % (toma["bot"], error))
+        return 4
+    toma["verificado"] = True
+    with open(TOMA, "w", encoding="utf-8") as f:
+        json.dump(toma, f, ensure_ascii=False, indent=2)
+    c = cargar()
+    evento("@%s quedó escuchando como Rubén" % toma["bot"])
+    print("✓ @%s ya responde como tu Rubén" % toma["bot"])
+    if c["dueno"].get("telegram"):
+        saludo = SALUDO_TOMADO % (c["telegram"].get("nombre") or "tu Rubén")
+        for d in c["dueno"]["telegram"]:
+            try:
+                telegram.enviar(c["telegram"]["token"], d, saludo)
+                anotar("conversacion.jsonl", de="amigo", canal="telegram", texto=saludo)
+            except telegram.Error as e:
+                evento("No pude saludar a %s después de la toma: %s" % (d, e), "aviso")
+        print("\nListo. Escríbele en Telegram como siempre: https://t.me/%s\n" % toma["bot"])
+        return 0
+    c = cambiar(lambda c2: c2.update(codigo_pareo=nuevo_codigo(), codigo_creado=time.time()))
+    enlace = "https://t.me/%s?start=%s" % (toma["bot"], c["codigo_pareo"])
+    print("\nÚltimo paso, para que tu Rubén sepa que eres tú: abre este link y toca «Iniciar» (o «Start»):\n\n   %s\n\n"
+          "O escríbele este código a @%s: %s (vale por 30 minutos)\n" % (enlace, toma["bot"], c["codigo_pareo"]))
+    print("ABRIR " + enlace)
+    return 0
+
+
+def devolver_toma():
+    """El bot de antes vuelve a ser como era: sus LaunchAgents a su lugar y encendidos (o su programa, si corría suelto), y la
+    configuración de este Rubén como estaba. Los archivos de su carpeta nunca se tocaron. `taller.py devolver`."""
+    with open(TOMA, encoding="utf-8") as f:
+        toma = json.load(f)
+    if sys.platform == "darwin":
+        subprocess.run(["launchctl", "bootout", "gui/%d/%s" % (os.getuid(), LABEL)], capture_output=True)
+    previa = os.path.join(toma["respaldo"], "config-el-taller.json")
+    if os.path.exists(previa):
+        shutil.copy2(previa, CONFIG)
+    else:
+        cambiar(lambda c2: (c2["telegram"].update(token="", bot="", nombre="", id="", offset=0, error=""), c2.update(negocio={})))
+    antes_previo, antes_md = os.path.join(toma["respaldo"], "antes-el-taller.md"), os.path.join(PRIV, "antes.md")
+    if os.path.exists(antes_previo):
+        shutil.copy2(antes_previo, antes_md)
+    elif os.path.exists(antes_md):
+        os.remove(antes_md)
+    for x in toma["corredores"]:
+        if x.get("launchd"):
+            if x.get("movido_a") and os.path.exists(x["movido_a"]) and not os.path.exists(x["launchd"]):
+                shutil.move(x["movido_a"], x["launchd"])
+            subprocess.run(["launchctl", "bootstrap", "gui/%d" % os.getuid(), x["launchd"]], capture_output=True)
+        elif x.get("args"):
+            log = open(os.path.join(toma["respaldo"], "de-antes.log"), "a")
+            subprocess.Popen(x["args"], cwd=x.get("cwd") or HOME, env=dict(os.environ, **(x.get("env") or {})), stdout=log,
+                             stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
+    os.replace(TOMA, os.path.join(toma["respaldo"], "toma-devuelta.json"))
+    evento("@%s volvió a ser el bot de antes (devolver)" % toma["bot"])
+    print("✓ @%s volvió a ser como antes" % toma["bot"])
+    return 0
+
+
+def revisar_carpeta():
+    """¿Este proceso (el de launchd, no la Terminal) puede abrir la carpeta del negocio? En un Mac, una carpeta en el
+    Escritorio o en Documentos pide permiso: la primera vez el Mac pregunta. Lo anota (carpeta_lee) para la toma y reintenta
+    cada 5 segundos por 10 minutos, mientras el dueño toca «Permitir»."""
+    for i in range(120):
+        d = carpeta(cargar())
+        if not d:
+            return
+        try:
+            os.listdir(d)
+            ok, error = True, ""
+        except OSError as e:
+            ok, error = False, str(e)
+        if i == 0 or (cargar().get("carpeta_lee") or {}).get("ok") != ok:
+            cambiar(lambda c2, ok=ok, error=error: c2.update(carpeta_lee={"ok": ok, "error": error[:200], "en": time.time()}))
+            if not ok:
+                evento("No puedo abrir la carpeta del negocio (%s): el Mac pide permiso" % error, "aviso")
+        if ok:
+            return
+        time.sleep(5)
+
+
+def vigilar_toma():
+    """Telegram dice «Conflict»: otro programa le pregunta al mismo bot. Si es el de antes (se volvió a encender: un reinicio,
+    alguien lo abrió), se apaga de nuevo. Como mucho una vez por minuto."""
+    if time.time() - _toma_vigilada["en"] < 60 or not os.path.exists(TOMA):
+        return
+    _toma_vigilada["en"] = time.time()
+    try:
+        with open(TOMA, encoding="utf-8") as f:
+            toma = json.load(f)
+        if apagar_de_antes(toma):
+            with open(TOMA, "w", encoding="utf-8") as f:
+                json.dump(toma, f, ensure_ascii=False, indent=2)
+            evento("El bot de antes (@%s) se había vuelto a encender: lo apagué" % toma["bot"], "aviso")
+    except Exception as e:  # noqa: BLE001
+        evento("No pude revisar el bot de antes: %s" % e, "aviso")
+
+
 def cli_falta():
     """Para install.sh al actualizar: lo que todavía hay que hacer en el panel (su IA, su negocio), una línea por cosa.
     Sin nada que hacer, no dice nada y sale con 0: «Tu Rubén se actualizó», sin abrir el panel."""
@@ -5460,13 +6088,34 @@ def cli(args):
         return 0
     if orden == "adoptar":
         return cli_adoptar(args[1:])
+    if orden == "tomar":  # install.sh, en un Mac: el bot de Telegram hecho a mano que ya corre aquí pasa a ser este Rubén
+        try:
+            if "--verificar" in args:
+                return verificar_toma()
+            if "--buscar" in args:  # solo mirar: lo que tomaría, sin tocar nada (para JP, cuando algo no calza)
+                for b in buscar_bots_de_antes():
+                    for cor, m_ in zip(b["corredores"], b["mirado"]):
+                        print("@%s · %s · carpeta %s · dueños %d · su IA %s · comandos %s" % (
+                            b["bot"], ("LaunchAgent " + cor["label"]) if cor.get("label") else "proceso %s" % cor.get("pid"),
+                            m_["carpeta"] or "?", len(m_["duenos"]), m_["motor"] or "?", " ".join("/" + x for x in m_["comandos"]) or "-"))
+                return 0
+            return tomar_bot(sin_arrancar="--sin-arrancar" in args)
+        except Exception as e:  # noqa: BLE001
+            evento("La toma del bot de antes falló: %s" % e, "error")
+            print("Algo falló al revisar tu bot de antes (%s). Escríbele a JP: +56 9 8549 1126" % e)
+            return 4
+    if orden == "devolver":  # vuelve el bot de antes, como estaba (la toma se deshace)
+        if not os.path.exists(TOMA):
+            print("No hay ningún bot de antes que devolver.", file=sys.stderr)
+            return 1
+        return devolver_toma()
     print("Comandos: estado · ruben · whatsapp · pasarela · codigo · encender · apagar · proyecto <carpeta> · sistema <carpeta> · "
           "sitio <carpeta> <url> · navegador · verificacion", file=sys.stderr)
     return 2
 
 
 ORDENES = ("estado", "falta", "git", "ruben", "whatsapp", "pasarela", "codigo", "verificacion", "encender", "apagar", "proyecto", "sistema", "sitio", "navegador",
-           "adoptar",
+           "adoptar", "tomar", "devolver",
            "ayuda")
 
 
@@ -5510,7 +6159,7 @@ def main():
     if CON_PANEL:
         anotar_puertos()  # los otros Rubén del computador saben dónde está este
     hilos = [trabajador, cuidar_hijos, recoger_conexion, escuchar_taller, escuchar_telegram, buscar_version, hilo_espacio,
-             vigilar_pin, esperar_historial] + ([preparar_oido] if WIN else [])
+             vigilar_pin, esperar_historial, revisar_carpeta] + ([preparar_oido] if WIN else [])
     if CON_PANEL:
         hilos += [ThreadingHTTPServer(("127.0.0.1", PANEL_PORT), Panel).serve_forever,
                   ThreadingHTTPServer(("127.0.0.1", WEBHOOK_PORT), Webhook).serve_forever]
