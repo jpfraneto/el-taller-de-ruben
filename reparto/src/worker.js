@@ -219,8 +219,22 @@ async function relay(request, env, url, ctx) {
   const cliente = await clienteOk(request, env, url);
   if (!cliente) return json({ error: "clave" }, 401);
   const desde = Number(url.searchParams.get("desde") || 0) || 0;
-  const r = await caja(env, "cliente:" + cliente).fetch(`https://caja/sacar?desde=${desde}&espera=25`);
-  const d = await r.json();
+  // La espera (hasta 25 s) la hace este Worker, que no cobra por esperar. La caja deja un WebSocket que hiberna: se duerme
+  // y solo despierta cuando llega un aviso (meter). Antes esperaba la caja misma, despierta las 24 h por computador, y eso
+  // se comía la duración de Durable Objects del plan gratis (2026-12-03).
+  const r = await caja(env, "cliente:" + cliente).fetch(`https://caja/esperar?desde=${desde}`, { headers: { upgrade: "websocket" } });
+  let d;
+  if (r.webSocket) {
+    const ws = r.webSocket;
+    ws.accept();
+    d = await new Promise((ok) => {
+      const t = setTimeout(() => ok(null), 25e3);
+      ws.addEventListener("message", (e) => { clearTimeout(t); try { ok(JSON.parse(e.data)); } catch { ok(null); } });
+      ws.addEventListener("close", () => { clearTimeout(t); ok(null); });
+    });
+    try { ws.close(1000, "listo"); } catch {}
+    d = d || { eventos: [], seq: desde };
+  } else d = await r.json();
   // 👀 en Telegram: el computador del dueño ya tiene su mensaje (como el bot de Umbral Sur). 👍 cuando Rubén contesta.
   const vistos = new Map();
   for (const ev of d.eventos || []) for (const e of (ev.aviso && ev.aviso.entry) || []) for (const ch of e.changes || []) {
@@ -573,10 +587,30 @@ export class Caja {
     await st.put({ seq, ["ev:" + String(seq).padStart(12, "0")]: aviso });
     const viejos = await st.list({ prefix: "ev:", end: "ev:" + String(Math.max(0, seq - 1000)).padStart(12, "0") });
     if (viejos.size) await st.delete([...viejos.keys()]);
-    const despierto = this.esperando.length > 0;
+    // el reparto esperando en un WebSocket (/esperar): le llega lo nuevo y se cierra
+    const ws = this.state.getWebSockets();
+    for (const w of ws) {
+      try {
+        w.send(JSON.stringify({ eventos: await this.leer((w.deserializeAttachment() || {}).desde || 0), seq }));
+        w.close(1000, "listo");
+      } catch {}
+    }
+    const despierto = this.esperando.length > 0 || ws.length > 0;
     const w = this.esperando; this.esperando = []; w.forEach((f) => f());
     return { seq, despierto };
   }
+  // lo que vino después de desde; lo que el servidor ya recibió (hasta desde) se borra
+  async leer(desde) {
+    const st = this.state.storage;
+    const ev = await st.list({ prefix: "ev:", start: "ev:" + String(desde + 1).padStart(12, "0"), limit: 100 });
+    if (desde > 0) {
+      const vistos = await st.list({ prefix: "ev:", end: "ev:" + String(desde + 1).padStart(12, "0") });
+      if (vistos.size) await st.delete([...vistos.keys()]);
+    }
+    return [...ev.entries()].map(([k, v]) => ({ seq: Number(k.slice(3)), aviso: v }));
+  }
+  webSocketClose(ws) { try { ws.close(1000, "listo"); } catch {} }
+  webSocketError(ws) { try { ws.close(1011, "error"); } catch {} }
   async pin(que, d) {
     const st = this.state.storage, ya = Date.now();
     if (que === "pedir") {  // uno vivo a la vez: el anterior muere
@@ -712,18 +746,21 @@ export class Caja {
       const { id } = await request.json();
       return Response.json({ ok: !!(id && ((await st.get("ids")) || {})[id]) });
     }
-    if (url.pathname === "/sacar") {
+    if (url.pathname === "/esperar") {  // /relay: lo nuevo ya, o un WebSocket que hiberna hasta que meter tenga algo
+      await st.put({ visto: Date.now(), avisado: false });  // el computador está aquí
+      const desde = Number(url.searchParams.get("desde") || 0);
+      const ev = await this.leer(desde);
+      if (ev.length || request.headers.get("upgrade") !== "websocket") return Response.json({ eventos: ev, seq: (await st.get("seq")) || 0 });
+      const [afuera, adentro] = Object.values(new WebSocketPair());
+      adentro.serializeAttachment({ desde });
+      this.state.acceptWebSocket(adentro);
+      return new Response(null, { status: 101, webSocket: afuera });
+    }
+    if (url.pathname === "/sacar") {  // la espera de antes (la caja despierta mientras espera): ya nadie la usa
       await st.put({ visto: Date.now(), avisado: false });  // el computador está aquí
       const desde = Number(url.searchParams.get("desde") || 0);
       const espera = Math.min(25, Number(url.searchParams.get("espera") || 0)) * 1000;
-      const leer = async () => {
-        const ev = await st.list({ prefix: "ev:", start: "ev:" + String(desde + 1).padStart(12, "0"), limit: 100 });
-        if (desde > 0) {  // lo que el servidor ya recibió se borra
-          const vistos = await st.list({ prefix: "ev:", end: "ev:" + String(desde + 1).padStart(12, "0") });
-          if (vistos.size) await st.delete([...vistos.keys()]);
-        }
-        return [...ev.entries()].map(([k, v]) => ({ seq: Number(k.slice(3)), aviso: v }));
-      };
+      const leer = () => this.leer(desde);
       let ev = await leer();
       if (!ev.length && espera) {
         await new Promise((ok) => { const t = setTimeout(ok, espera); this.esperando.push(() => { clearTimeout(t); ok(); }); });
