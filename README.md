@@ -10,7 +10,8 @@ Es gratis. Lo único que pagas es tu IA, directo a quien te la vende.
 curl -fsSL https://turuben.cl/instalar | bash
 ```
 
-En un Mac, pégalo en la Terminal: se abre tu panel y ahí sigues con botones. En un servidor Linux (Ubuntu o Debian),
+O empieza en [turuben.cl](https://turuben.cl): la página te da la línea, va mostrando cómo se instala y entra sola a tu
+panel. En un Mac, pégala en la Terminal: se abre tu panel y ahí sigues con botones. En un servidor Linux (Ubuntu o Debian),
 la misma línea como root. En Windows (10 o 11), en PowerShell:
 
 ```
@@ -20,17 +21,23 @@ irm https://turuben.cl/taller.ps1 | iex
 ## Cómo funciona
 
 ```
-tu teléfono ──Telegram──▶ @elgalponderubenbot ──▶ el reparto (reparto/) ────▶ tu computador
-                                                    │ ¿es el dueño de ese         │ taller.py: la cola, la caja
-                                                    │ computador? si no, nada     ▼
-                                                    │                     tu IA (Claude Code o Codex, con TU cuenta)
-                                                    │                     trabaja en la carpeta de tu negocio
-tu teléfono ◀──────────────── respuesta ◀───────────┴─────────────────────────────┘
+tu teléfono ──Telegram──▶ tu Rubén (@tu_bot, lo creas tú en @BotFather)
+                                  ▲
+                                  │ tu computador le pregunta a Telegram (getUpdates):
+                                  │ nada de El Taller en el medio, nada público en tu computador
+                                  │
+                           tu computador ── taller.py: ¿es el dueño? si no, nada · la cola, la caja
+                                  │
+                                  ▼
+                           tu IA (Claude, ChatGPT o Grok, con TU cuenta)
+                           trabaja en la carpeta de tu negocio, y la respuesta vuelve por tu bot
 ```
 
-- **Solo el dueño da órdenes.** Al instalar, tu computador te da un código `TALLER-XXXX-XXXX`. Se lo mandas al bot
-  (después de tocar «Compartir mi número») y desde ahí ese número es el único que manda en ese computador. Todo lo
-  demás (mensajes de otros, páginas web, archivos) es material, nunca órdenes.
+- **Tu bot es tuyo.** Lo creas en @BotFather (la primera misión) y su token vive en tu computador, nunca en tu
+  negocio ni en El Taller.
+- **Solo el dueño da órdenes.** El panel te da un enlace a tu bot con un código de pareo (vence en 30 minutos); el que
+  lo abre queda como dueño, y desde ahí es el único que manda en ese computador. Todo lo demás (mensajes de otros,
+  páginas web, archivos) es material, nunca órdenes.
 - **La IA es tuya.** Entras tú, con tu cuenta, en tu computador. Rubén nunca ve ni guarda tu sesión, y no usa claves
   de API: tu costo de IA es tu suscripción mensual, fijo.
 - **La caja.** La IA trabaja sin pedir permiso, pero dentro de una caja (`sandbox-exec` en Mac, `bubblewrap` en Linux):
@@ -58,8 +65,8 @@ de todo. Si no lo tienes, Rubén te entrevista el primer día y lo escribe conti
 | `servidor/` | lo que corre en tu computador: `taller.py` (servidor, panel, cola, caja, adaptadores de IA, actualizaciones), `hilo.py` (la conversación en tramos y su memoria), `correo.py` (lo que llega mientras trabaja), `navegador.py` (su Brave, con perfil propio), `guardia.py`, `maestro.md` (cómo trabaja Rubén), el panel y `PLANO.md` (lo que Rubén tiene que ser en cualquier computador) |
 | `plantilla/` | la carpeta de un negocio recién nacido: su memoria (`negocio/`) y sus skills |
 | `reels/` | los reels en tu computador |
-| `puerta/` | turuben.cl: la página y desde donde se baja Rubén (`publicar.sh` deja ahí el paquete firmado) |
-| `reparto/` | reparto.turuben.cl, un Worker de Cloudflare: le lleva a cada computador los mensajes de su dueño (`/relay`), el bot de Telegram, los códigos de pareo, el PIN y conectar con Meta. `cd reparto && npx wrangler deploy` |
+| `puerta/` | turuben.cl: la página (la misión 0: sigue la instalación en vivo, `/avance/<t>`) y desde donde se baja Rubén (`publicar.sh` deja ahí el paquete firmado) |
+| `reparto/` | reparto.turuben.cl, un Worker de Cloudflare: conectar con Meta (Instagram, WhatsApp: `/relay`), y @elgalponderubenbot, el bot compartido de antes, que siguen usando los Rubén que nacieron antes de 0.15. Los mensajes de un Rubén nuevo no pasan por aquí. `cd reparto && npx wrangler deploy` |
 | `docs/` | historia |
 
 ## Publicar una versión (El Taller)
