@@ -5,15 +5,40 @@
 # Baja su propio Python (no hace falta nada instalado), el panel, lo deja arrancando solo y lo abre.
 # Todo lo demás (Claude, el negocio, WhatsApp) se hace en el panel, con botones. Volver a correrla actualiza: si ya
 # estaba y no falta nada, dice «Tu Rubén se actualizó» y no abre el panel.
+# Con la contraseña de la página (curl -fsSL https://turuben.cl/instalar/<t> | bash: turuben.cl pone TALLER_AVISO=https://turuben.cl/avance/<t>), la
+# página que la copió va mostrando en qué va esto, y al final ella misma sigue a la misión 1 (ver avisar, abajo).
 # Pruebas: TALLER_HOME=<carpeta> · TALLER_URL=<servidor.tar.gz> · TALLER_SIN_ARRANQUE=1 (sin launchd) · TALLER_NO_ABRIR=1
 #   TALLER_MAESTRO=<UMBRAL_SUR.md> (el negocio por escrito, sin código: para los ensayos)
 # (El instalador de antes, por terminal y con preguntas, quedó en os/install-terminal.sh: no se publica.)
 set -euo pipefail
 
+# La misión 0 en vivo: le cuenta a la página de turuben.cl que espera (si la línea vino de ahí) en qué paso va esto. Solo el
+# paso, y al final el puerto del panel; nada del computador. Nunca frena ni rompe la instalación. Imprime lo que contesta.
+avisar() {  # avisar <paso> [puerto] [abre: 1 si este instalador abriría el panel]
+  [[ "${TALLER_AVISO:-}" =~ ^https?://[A-Za-z0-9.:-]+/avance/[a-z0-9]{12}$ ]] || return 0
+  curl -fsS -m 4 -X POST "$TALLER_AVISO?paso=$1${2:+&puerto=$2}${3:+&abre=$3}" 2>/dev/null || true
+}
+# Al final: si la página está mirando, ella misma pasa al panel (de la misión 0 a la 1, en la misma pestaña) y aquí solo se
+# trae el navegador al frente. Si no, el panel se abre en una pestaña nueva, como siempre (abre=0: no se abre nada).
+abrir_panel() {  # abrir_panel <panel> <abre: 1 o 0>
+  local r id
+  r="$(avisar listo "${1##*:}" "$2")"
+  [ "${TALLER_NO_ABRIR:-0}" = 1 ] && return 0
+  case "$r" in
+    *'"mirando":true'*)
+      id="$("$PY" -c 'import os, plistlib
+p = os.path.expanduser("~/Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist")
+print(next((h.get("LSHandlerRoleAll", "") for h in plistlib.load(open(p, "rb")).get("LSHandlers", []) if h.get("LSHandlerURLScheme") == "https"), ""))' 2>/dev/null || true)"
+      open -b "${id:-com.apple.Safari}" 2>/dev/null || true ;;
+    *) if [ "$2" = 1 ]; then open "$1/"; fi ;;
+  esac
+}
+
 main() {
   local B="" V="" R=""
   if [ -t 1 ]; then B=$'\033[1m'; V=$'\033[32m'; R=$'\033[0m'; fi
   printf '\n%sEl Taller%s · dejando todo listo en este computador (menos de un minuto)…\n' "$B" "$R"
+  avisar empezo >/dev/null
 
   if [ "$(uname -s)" = Linux ]; then linux "$@"; return; fi
   if [ "$(uname -s)" != Darwin ]; then
@@ -28,9 +53,9 @@ main() {
   esac
   url="https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.12.16%2B20261026-${arq}-apple-darwin-install_only_stripped.tar.gz"
   local base="${TALLER_HOME:-$HOME/ElTaller}"
-  py="$base/.python/bin/python3"
+  py="$base/.python/bin/python3"; PY="$py"
   mkdir -p "$base"; chmod 700 "$base"  # la memoria del negocio: solo este usuario la lee
-  local tmp; tmp="$(mktemp -d)"; trap "rm -rf '$tmp'" EXIT
+  local tmp; tmp="$(mktemp -d)"; trap "e=\$?; rm -rf '$tmp'; [ \$e = 0 ] || avisar fallo >/dev/null" EXIT
 
   if ! "$py" -c 'import ssl, sqlite3' >/dev/null 2>&1; then
     curl -fsSL "$url" -o "$tmp/py.tgz"
@@ -41,6 +66,7 @@ main() {
     rm -rf "$base/.python"; mv "$tmp/python" "$base/.python"
   fi
   printf '  %s✓%s Python\n' "$V" "$R"
+  avisar python >/dev/null
 
   # ¿Ya estaba? Entonces esto es una actualización
   local antes=0
@@ -52,6 +78,7 @@ main() {
   mkdir -p "$base/.servidor"
   cp -R "$tmp/servidor/." "$base/.servidor/"
   printf '  %s✓%s El Taller\n' "$V" "$R"
+  avisar taller >/dev/null
 
   # Git: el historial del negocio (todo cambio se puede deshacer). Si el Mac no lo tiene, El Taller baja un git liviano
   # (unos 24 MB) a ~/ElTaller/.git-mac: sin la ventana de Apple, sin clave y sin tocar el resto del computador.
@@ -111,6 +138,7 @@ main() {
     printf '\nEl panel no respondió en %s.\nMándale a JP lo que dice este archivo: ~/Library/Application Support/ElTaller/servidor.log\n\n' "$panel"; exit 1
   fi
   printf '  %s✓%s Arranca solo\n' "$V" "$R"
+  avisar arranca >/dev/null
 
   # El bot que tomó: ¿Rubén quedó escuchando? (si no, el de antes vuelve como estaba y lo dice)
   if [ "$tomo" = 1 ]; then
@@ -122,8 +150,10 @@ main() {
       if [ -n "$abrir" ] && [ "${TALLER_NO_ABRIR:-0}" != 1 ]; then open "$abrir"; fi
       # sin una IA lista, Rubén no puede contestar: el panel se abre para elegirla
       if ! falta="$("$py" "$base/.servidor/taller.py" falta 2>/dev/null)"; then
-        [ "${TALLER_NO_ABRIR:-0}" = 1 ] || open "$panel/"
+        abrir_panel "$panel" 1
         printf 'Falta %s: te abrí el panel en tu navegador (%s).\n\n' "$(printf '%s' "${falta:-algo}" | paste -sd ',' - | sed 's/,/ y /g')" "$panel"
+      else
+        abrir_panel "$panel" 0
       fi
       return
     fi
@@ -134,16 +164,17 @@ main() {
   version="$(sed -n 's/^VERSION = "\(.*\)"/\1/p' "$base/.servidor/taller.py" | head -1)"
   if [ "$antes" = 1 ] && [ -z "$codigo" ] && [ -z "${TALLER_MAESTRO:-}" ]; then
     if falta="$("$py" "$base/.servidor/taller.py" falta 2>/dev/null)"; then
+      abrir_panel "$panel" 0
       printf '\n%sTu Rubén se actualizó%s (versión %s). Sigue trabajando como siempre: puedes cerrar esta ventana.\n\n' "$B" "$R" "$version"
       return
     fi
-    [ "${TALLER_NO_ABRIR:-0}" = 1 ] || open "$panel/"
+    abrir_panel "$panel" 1
     printf '\n%sTu Rubén se actualizó%s (versión %s), pero falta %s.\nTe abrí el panel en tu navegador (%s) para terminarlo.\n\n' \
       "$B" "$R" "$version" "$(printf '%s' "${falta:-algo}" | paste -sd ',' - | sed 's/,/ y /g')" "$panel"
     return
   fi
 
-  [ "${TALLER_NO_ABRIR:-0}" = 1 ] || open "$panel/"
+  abrir_panel "$panel" 1
   printf '\n%sListo.%s El Taller se abrió en tu navegador (%s).\nPuedes cerrar esta ventana: todo lo demás se hace ahí.\n\n' "$B" "$R" "$panel"
 }
 
@@ -204,7 +235,7 @@ except Exception: print(False)' "$1" | grep -q True
 
   # El Taller
   local base="$h/ElTaller" priv="$h/.config/eltaller" tmp
-  tmp="$(mktemp -d)"; trap "rm -rf '$tmp'" EXIT
+  tmp="$(mktemp -d)"; trap "e=\$?; rm -rf '$tmp'; [ \$e = 0 ] || avisar fallo >/dev/null" EXIT
   curl -fsSL "${TALLER_URL:-https://turuben.cl/taller/servidor.tar.gz}" -o "$tmp/s.tgz"
   tar -xzf "$tmp/s.tgz" -C "$tmp"
   install -d -o "$u" -g "$u" -m 700 "$base" "$h/.config" "$priv"
@@ -214,6 +245,7 @@ except Exception: print(False)' "$1" | grep -q True
     printf '%s' "$codigo" >"$priv/codigo-pendiente"; chown "$u:$u" "$priv/codigo-pendiente"; chmod 600 "$priv/codigo-pendiente"
   fi
   printf '  %s✓%s El Taller%s\n' "$V" "$R" "${codigo:+ (tu código: $codigo)}"
+  avisar taller >/dev/null
 
   # Claude Code, en el usuario de Rubén (la cuenta es la del dueño: la escribe él más abajo)
   [ -x "$h/.local/bin/claude" ] || como bash -c 'curl -fsSL https://claude.ai/install.sh | bash' >/dev/null
@@ -303,6 +335,7 @@ EOF
     sleep 2
   done
   como python3 "$base/.servidor/taller.py" encender >/dev/null
+  avisar servidor >/dev/null
   printf '\n%sListo.%s Tu página: %s · el borrador: %s\n\n' "$B" "$R" "$url" "${url/:\/\//://borrador.}"
   if paso_ok dueno "$estado"; then
     printf 'Escríbele a Rubén en Telegram: https://t.me/elgalponderubenbot\n\n'
