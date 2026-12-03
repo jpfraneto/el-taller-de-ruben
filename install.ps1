@@ -4,6 +4,8 @@
 # Baja su propio Python, Git (si el computador no lo tiene: Claude Code lo necesita) y El Taller; lo deja arrancando solo
 # al iniciar sesión (sin permisos de administrador) y abre la hoja. Todo lo demás se hace ahí, con botones.
 # Volver a correrla actualiza. taller.ps1 es un arranque ASCII que baja este archivo (UTF-8 con BOM, para PowerShell 5.1).
+# Con la contraseña de la página (irm https://turuben.cl/taller.ps1/<t> | iex: turuben.cl pone $env:TALLER_AVISO), la página
+# que la copió va mostrando en qué va esto, y al final ella misma sigue a la misión 1 (Avisar, abajo; igual que install.sh).
 # Pruebas: TALLER_HOME · TALLER_URL (servidor.tar.gz) · TALLER_NO_ABRIR=1 · TALLER_MAESTRO=<UMBRAL_SUR.md>
 # Todo va dentro de una función que se llama al final: una descarga cortada no ejecuta medio script.
 
@@ -13,6 +15,12 @@ function Instalar-ElTaller {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     function Ok($t) { Write-Host '  ' -NoNewline; Write-Host ([char]0x2713) -ForegroundColor Green -NoNewline; Write-Host " $t" }
     function Para($t) { Write-Host ''; Write-Host "  $t" -ForegroundColor Yellow; Write-Host ''; throw 'parado' }
+    # La misión 0 en vivo: le cuenta a la página de turuben.cl que espera en qué paso va esto. Solo el paso, y al final el
+    # puerto de la hoja; nada del computador. Nunca frena ni rompe la instalación. Devuelve lo que contesta.
+    function Avisar($paso, $extra) {
+        if ("$env:TALLER_AVISO" -notmatch '^https?://[A-Za-z0-9.:-]+/avance/[a-z0-9]{12}$') { return '' }
+        try { return (Invoke-WebRequest -UseBasicParsing -Method Post -TimeoutSec 4 -Uri "$($env:TALLER_AVISO)?paso=$paso$extra").Content } catch { return '' }
+    }
     function Bajar($url, $destino, $sha) {
         Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $destino -ErrorAction Stop
         if ($sha -and ((Get-FileHash -Algorithm SHA256 $destino).Hash.ToLower() -ne $sha)) { Para 'La descarga llegó dañada. Vuelve a intentarlo en un rato.' }
@@ -20,6 +28,7 @@ function Instalar-ElTaller {
 
     Write-Host ''
     Write-Host 'El Taller' -ForegroundColor White -NoNewline; Write-Host ' · dejando a Rubén listo en este computador (un par de minutos)…'
+    Avisar 'empezo' '' | Out-Null
 
     if ([Environment]::OSVersion.Version.Build -lt 17763) { Para 'Rubén necesita Windows 10 (versión 1809) o más nuevo. Escríbele a JP: +56 9 8549 1126' }
     $arq = $env:PROCESSOR_ARCHITEW6432; if (-not $arq) { $arq = $env:PROCESSOR_ARCHITECTURE }
@@ -46,6 +55,7 @@ function Instalar-ElTaller {
             Move-Item (Join-Path $tmp 'python') (Join-Path $base '.python') -ErrorAction Stop
         }
         Ok 'Python'
+        Avisar 'python' '' | Out-Null
 
         # Git: el historial del negocio (para deshacer) y el bash con el que trabaja Claude Code. Si el computador no lo
         # tiene, el portátil oficial (git-for-windows), en ~/ElTaller/.git-win: sin instalar nada ni pedir permisos.
@@ -58,6 +68,7 @@ function Instalar-ElTaller {
             if (-not (Test-Path (Join-Path $git 'bin\bash.exe'))) { Para 'No pude dejar Git listo. Vuelve a intentarlo en un rato.' }
         }
         Ok 'Git'
+        Avisar 'git' '' | Out-Null
 
         # El Taller: el servidor, la hoja y lo que Rubén sabe hacer
         $url = 'https://turuben.cl/taller/servidor.tar.gz'; if ($env:TALLER_URL) { $url = $env:TALLER_URL }
@@ -67,6 +78,7 @@ function Instalar-ElTaller {
         New-Item -ItemType Directory -Force -Path (Join-Path $base '.servidor') | Out-Null
         Copy-Item -Recurse -Force (Join-Path $tmp 'servidor\*') (Join-Path $base '.servidor') -ErrorAction Stop
         Ok 'El Taller'
+        Avisar 'taller' '' | Out-Null
 
         # ¿Vino con código? El panel lo toma y baja el negocio desde su espacio en El Taller
         $codigo = "$env:TALLER_CODIGO".Trim()
@@ -95,6 +107,7 @@ function Instalar-ElTaller {
         }
         if (-not $vivo) { Para "La hoja no respondió en $panel. Mándale a JP lo que dice este archivo: $priv\servidor.log" }
         Ok 'Arranca solo'
+        Avisar 'arranca' '' | Out-Null
 
         # «Rubén» en el escritorio y en el menú Inicio: abre su hoja, y si Rubén se había caído, primero lo levanta
         # (taller.py --despertar). Es lo único que Mati tiene que recordar si algo no anda.
@@ -113,13 +126,20 @@ function Instalar-ElTaller {
             }
         } catch { }
 
-        if ($env:TALLER_NO_ABRIR -ne '1') { Start-Process "$panel/" }
+        # Si la página de turuben.cl está mirando, ella misma pasa a la hoja (de la misión 0 a la 1, en la misma pestaña): aquí
+        # solo se trae su ventana al frente. Si no, la hoja se abre en una pestaña nueva, como siempre.
+        $r = Avisar 'listo' "&puerto=$(($panel -split ':')[-1])&abre=1"
+        if ($env:TALLER_NO_ABRIR -ne '1') {
+            if ($r -match '"mirando":true') { try { (New-Object -ComObject WScript.Shell).AppActivate('Rubén') | Out-Null } catch { } }
+            else { Start-Process "$panel/" }
+        }
         Write-Host ''
         Write-Host 'Listo.' -ForegroundColor White -NoNewline
         Write-Host " Rubén se abrió en tu navegador ($panel). Si algún día no te contesta, toca «Rubén» en el escritorio: lo despierta."
         Write-Host 'Puedes cerrar esta ventana: todo lo demás se hace ahí.'
         Write-Host ''
     } catch {
+        Avisar 'fallo' '' | Out-Null
         if ("$_" -ne 'parado') {
             Write-Host ''
             Write-Host "  Algo falló: $($_.Exception.Message)" -ForegroundColor Yellow

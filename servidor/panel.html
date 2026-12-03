@@ -279,12 +279,14 @@
   .mis-top { display: grid; justify-items: center; gap: 14px; min-width: 0; }
   .mis-top h1 { margin: 0; font: 400 30px/1 var(--hand); text-align: center; }
   .mis-top h1 small { display: block; margin-bottom: 6px; font: 700 11px var(--sans); letter-spacing: .18em; text-transform: uppercase; color: var(--dim); }
-  /* el riel: cuatro estaciones y la tinta que avanza */
-  .riel { --p: 0; position: relative; list-style: none; margin: 0; padding: 0; width: min(100%, 620px); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .riel::before, .riel::after { content: ""; position: absolute; top: 19px; left: 12.5%; height: 3px; border-radius: 3px; }
-  .riel::before { right: 12.5%; background: repeating-linear-gradient(90deg, var(--line2) 0 7px, transparent 7px 13px); }
-  .riel::after { width: calc(75% * var(--p)); background: var(--ink); transition: width 1s cubic-bezier(.6, 0, .2, 1); }
+  /* el riel: cinco estaciones y la tinta que avanza. La 0 («Instálalo») se hizo en turuben.cl, antes de llegar aquí: el
+     mismo riel que vio el dueño en la página, ahora con la 0 lista (2026-12-03) */
+  .riel { --p: 0; position: relative; list-style: none; margin: 0; padding: 0; width: min(100%, 720px); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .riel::before, .riel::after { content: ""; position: absolute; top: 19px; left: 10%; height: 3px; border-radius: 3px; }
+  .riel::before { right: 10%; background: repeating-linear-gradient(90deg, var(--line2) 0 7px, transparent 7px 13px); }
+  .riel::after { width: calc(80% * var(--p)); background: var(--ink); transition: width 1s cubic-bezier(.6, 0, .2, 1); }
   .riel li { position: relative; z-index: 1; display: grid; justify-items: center; min-width: 0; }
+  .riel li.cero { align-content: start; gap: 7px; padding: 0 4px 2px; }
   .riel button { all: unset; cursor: pointer; display: grid; justify-items: center; gap: 7px; min-width: 0; border-radius: 12px; padding: 0 4px 2px; }
   .riel button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
   .riel .pt { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--papel); box-shadow: inset 0 0 0 2px var(--line2);
@@ -549,7 +551,7 @@
   <div class="mis-c">
     <header class="mis-top">
       <h1><small>El Taller de Rubén</small><span id="mis-t">Nace tu Rubén</span></h1>
-      <ol class="riel" id="riel" aria-label="Las misiones"></ol>
+      <ol class="riel" id="riel" aria-label="Las misiones"><li class="hecha cero" aria-label="Misión 0: Dale una casa (lista)"><span class="pt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><small>Instálalo</small></li></ol>
     </header>
     <div class="visor" id="visor"><div class="pista" id="pista"></div></div>
     <footer class="mis-pie">
@@ -977,7 +979,7 @@
     vista = Math.max(0, Math.min(hasta, i));
     $("pista").style.transform = "translateX(" + (-100 * vista) + "%)";
     [].forEach.call($("pista").children, function (s, j) { s.inert = j !== vista; s.setAttribute("aria-hidden", j !== vista ? "true" : "false"); });
-    [].forEach.call($("riel").children, function (li, j) { li.classList.toggle("viendo", j === vista); });
+    [].forEach.call($("riel").children, function (li, j) { li.classList.toggle("viendo", j - 1 === vista); });  // (la 0 va primero)
   }
   function lamina(id, i) {
     var img = el("img", { src: "/img/" + MIS[id].img + ".webp", alt: "", draggable: "false" }), arte = el("div", { class: "arte", "data-n": i < 4 ? String(i + 1) : "✓" }, [img, el("span", { class: "sello", text: "¡Listo!" })]);
@@ -993,19 +995,21 @@
     if (!si || tocando) return;
     var ids = M.lista.map(function (x) { return x.id; }).concat("fin"), iAct = M.actual ? ids.indexOf(M.actual) : 4;
     hasta = iAct === 4 ? 4 : 3;
-    $("riel").style.setProperty("--p", Math.min(iAct, 3) / 3);
+    // la primera vez, la tinta parte en la 0 (lo que se hizo en turuben.cl) y corre hasta la que toca
+    var p = (Math.min(iAct, 3) + 1) / 4, rl = $("riel");
+    if (antes < 0) { rl.style.setProperty("--p", 0); setTimeout(function () { rl.style.setProperty("--p", p); }, 450); } else rl.style.setProperty("--p", p);
     $("mis-t").textContent = iAct === 4 ? "Nació " + (P.telegram.nombre || "tu Rubén") : "Nace tu Rubén";
     ids.forEach(function (id, i) {
       var s = lam[id] || (lam[id] = lamina(id, i)), x = M.lista[i] || {};
       var est = id === "fin" ? (iAct === 4 ? "actual" : "cerrada") : x.hecha ? "hecha" : i === iAct ? "actual" : "cerrada";
       s.className = "slide " + est;
       if (i < 4) {
-        var li = $("riel").children[i];
+        var li = $("riel").children[i + 1];
         li.className = est; li.querySelector(".pt").innerHTML = est === "hecha" ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : String(i + 1);
         li.querySelector("button").setAttribute("aria-label", "Misión " + (i + 1) + ": " + MIS[id].t + (est === "hecha" ? " (lista)" : est === "actual" ? " (ahora)" : ""));
       }
       var lado = s.querySelector(".lado"), f = firma(id, est);
-      lado.children[0].textContent = id === "fin" ? "Las cuatro misiones, listas" : "Misión " + (i + 1) + " de 4" + (est === "hecha" ? " · lista" : est === "cerrada" ? " · después" : "");
+      lado.children[0].textContent = id === "fin" ? "Las cinco misiones, listas" : "Misión " + (i + 1) + " de 5" + (est === "hecha" ? " · lista" : est === "cerrada" ? " · después" : "");
       lado.children[1].textContent = id === "fin" ? "¡Nació " + (P.telegram.nombre || "tu Rubén") + "!" : MIS[id].t;
       lado.children[2].textContent = MIS[id].d; lado.children[2].hidden = !MIS[id].d || est === "hecha";
       if (s._f !== f) { s._f = f; lado.replaceChild(cuerpoLamina(id, est, i, iAct), lado.children[3]); }

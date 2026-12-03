@@ -7,6 +7,9 @@
   "main": "src/worker.js",
   "compatibility_date": "2025-10-01",
   "assets": { "directory": "./puerta", "binding": "ASSETS", "run_worker_first": true },
+  // La misión 0 en vivo: lo que avisa el instalador mientras la página mira (/avance/<t>, src/worker.js)
+  "durable_objects": { "bindings": [{ "name": "AVANCE", "class_name": "Avance" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Avance"] }],
   "routes": [
     { "pattern": "eltallerderuben.cl", "custom_domain": true },
     // www already has its own (proxied) DNS record, so it takes a plain route instead of a custom domain
@@ -30,7 +33,9 @@
   "env": {
     "staging": {
       "name": "eltallerderuben-staging",
-      "routes": [{ "pattern": "staging.turuben.cl", "custom_domain": true }]
+      "routes": [{ "pattern": "staging.turuben.cl", "custom_domain": true }],
+      "durable_objects": { "bindings": [{ "name": "AVANCE", "class_name": "Avance" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Avance"] }]
     }
   }
 }
