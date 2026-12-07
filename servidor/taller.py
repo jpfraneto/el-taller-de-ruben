@@ -45,7 +45,7 @@ try:  # el bot propio del dueño (0.15). Mismo cuidado que hilo.py: un copiador 
 except ImportError:
     telegram = None
 
-VERSION = "0.15.2"
+VERSION = "0.15.3"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -5476,6 +5476,21 @@ def _entorno_de(pid):
     return env
 
 
+def _partir(comando):
+    """Los argumentos de una línea de `ps`, con las rutas que tienen espacios enteras («…/Application Support/…/bot.py»)."""
+    t, out, i = comando.split(), [], 0
+    while i < len(t):
+        j = i
+        if t[i].startswith("/") and not os.path.exists(t[i]):
+            for k in range(i + 1, min(len(t), i + 8)):
+                if os.path.exists(" ".join(t[i:k + 1])):
+                    j = k
+                    break
+        out.append(" ".join(t[i:j + 1]))
+        i = j + 1
+    return out
+
+
 def _programa(args, cwd):
     """El archivo que corre (bot.py en «python3 -u bot.py»), o "" (python -m algo, un binario)."""
     if not args:
@@ -5529,7 +5544,7 @@ def _corredores():
         if len(partes) == 4 and partes[0].isdigit() and partes[1].isdigit():
             padre[int(partes[0])] = int(partes[1])
             if partes[2] == str(os.getuid()) and int(partes[0]) != os.getpid():
-                filas.append((int(partes[0]), partes[3].split()))
+                filas.append((int(partes[0]), _partir(partes[3])))
     de_launchd = {x["pid"]: x for x in out if x["pid"]}
     for pid, args in filas:
         if not INTERPRETES.match(os.path.basename(args[0])):
@@ -5573,6 +5588,16 @@ def _carpeta_del_bot(cor, textos):
                 nombradas.add(d)
     if len(nombradas) == 1:
         return nombradas.pop()
+    # la que le pasan al arrancar («telegram.py --root ~/Desktop/ElTaller/eltaller-trini», como la Salvavidas, 2026-12-07)
+    prog = os.path.dirname(cor["programa"]) if cor["programa"] else ""
+    en_args = []
+    for a in (cor.get("args") or [])[1:]:
+        d = os.path.realpath(os.path.expanduser(a.split("=", 1)[1] if a.startswith("-") and "=" in a else a))
+        if os.path.isdir(d) and _dentro_de_casa(d) and d != prog and d not in en_args:
+            en_args.append(d)
+    con = [d for d in en_args if con_instrucciones(d)]
+    if len(con) == 1 or not con and len(en_args) == 1:  # (sin permiso para el Escritorio no se ven sus instrucciones)
+        return (con or en_args)[0]
     inicio = [os.path.dirname(cor["programa"])] if cor["programa"] else []
     inicio.append(cor["cwd"])
     for prueba in (con_instrucciones, lambda d: os.path.isdir(os.path.join(d, ".git"))):
@@ -5584,6 +5609,32 @@ def _carpeta_del_bot(cor, textos):
                 d = os.path.dirname(d)
     d = os.path.realpath(inicio[0])
     return d if _dentro_de_casa(d) else ""
+
+
+def _tokens_del_llavero(todo):
+    """Un bot que guarda su token en el Llavero (`security find-generic-password`, como la Salvavidas, 2026-12-07): solo se
+    leen las contraseñas cuyo servicio o cuenta su código nombra entre comillas (y solo las que son tokens de Telegram)."""
+    if sys.platform != "darwin":
+        return set()
+    try:
+        r = subprocess.run(["security", "dump-keychain"], capture_output=True, text=True, timeout=60)  # sin -d: sin secretos
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    tokens = set()
+    for bloque in re.split(r"^keychain: ", r.stdout, flags=re.M):
+        if 'class: "genp"' not in bloque:
+            continue
+        attr = dict(re.findall(r'^\s*"(svce|acct)"<blob>="(.*)"\s*$', bloque, re.M))
+        if not any(v and ('"%s"' % v in todo or "'%s'" % v in todo) for v in attr.values()):
+            continue
+        cual = [x for k, f in (("svce", "-s"), ("acct", "-a")) if attr.get(k) for x in (f, attr[k])]
+        try:
+            r2 = subprocess.run(["security", "find-generic-password"] + cual + ["-w"], capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if TOKEN_EN_TEXTO.fullmatch(r2.stdout.strip()):
+            tokens.add(r2.stdout.strip())
+    return tokens
 
 
 def _mirar_corredor(cor):
@@ -5622,6 +5673,8 @@ def _mirar_corredor(cor):
     config = list(dict.fromkeys(config))
     textos = list(codigo.values()) + [_texto(p, 200_000) for p in config]
     tokens = {m.group(1) for t in textos + list(cor["env"].values()) for m in TOKEN_EN_TEXTO.finditer(t)}
+    if not tokens and re.search(r"\bsecurity\b|keychain|llavero", todo, re.I):
+        tokens = _tokens_del_llavero("\n".join([todo] + (cor.get("args") or []) + list(cor["env"].values())))
     duenos, nombres = [], {}
     lineas = ["%s=%s" % kv for kv in cor["env"].items()] + [l_ for t in textos for l_ in t.splitlines()]
     for l_ in lineas:
@@ -5637,7 +5690,7 @@ def _mirar_corredor(cor):
     cuenta = {x: len(re.findall(r"\b%s\b" % x, todo, re.I)) for x in ("codex", "claude")}
     if max(cuenta.values()):
         motor = max(cuenta, key=cuenta.get)
-    comandos = sorted(set(re.findall(r"""(?:["'`]/|CommandHandler\(\s*["']|\.command\(\s*["'])([a-z_]{2,20})\b""", todo)))[:20]
+    comandos = sorted(set(re.findall(r"""(?:["'`]/|CommandHandler\(\s*["']|\.command\(\s*["'])([a-z_]{2,20})\b(?!/)""", todo)))[:20]
     return {"tokens": tokens, "duenos": duenos, "nombres": nombres, "motor": motor, "comandos": comandos,
             "fuentes": fuentes, "carpeta": _carpeta_del_bot(cor, textos), "codigo": codigo}
 
@@ -5709,7 +5762,7 @@ def apagar_de_antes(toma, mover=True):
     for linea in r.stdout.splitlines():
         partes = linea.split(None, 2)
         if len(partes) == 3 and partes[1] == str(os.getuid()) and int(partes[0]) != os.getpid():
-            args = partes[2].split()
+            args = _partir(partes[2])
             if INTERPRETES.match(os.path.basename(args[0])) and _programa(args, _cwd_de(int(partes[0]))) in cuales:
                 pids.append(int(partes[0]))
     for p in pids:
