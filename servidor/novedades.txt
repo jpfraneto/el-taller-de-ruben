@@ -1,3 +1,4 @@
+Si le pides a Rubén «publícalo», lo publica de una, sin volver a preguntarte. Y nunca te pregunta por cuentas ni cosas técnicas.
 Si tu bot hecho a mano guarda su clave en el Llavero del Mac (o en una carpeta con espacios, como «Application Support»), la línea de instalación ahora también lo encuentra y lo vuelve tu Rubén, con la carpeta en la que trabajaba.
 Con su propio bot, Rubén recibe tus mensajes directo de Telegram, sin pasar por El Taller.
 Si ya tenías un bot de Telegram hecho a mano en tu Mac, la línea de instalación lo vuelve tu Rubén: el mismo chat, tu misma carpeta (respaldada antes de tocar nada) y sin comandos. Si algo no funciona, tu bot vuelve a quedar como estaba.

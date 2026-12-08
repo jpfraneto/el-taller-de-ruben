@@ -45,7 +45,7 @@ try:  # el bot propio del dueño (0.15). Mismo cuidado que hilo.py: un copiador 
 except ImportError:
     telegram = None
 
-VERSION = "0.15.3"
+VERSION = "0.15.4"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -1823,6 +1823,23 @@ def es_si(texto):
     return re.sub(r"\s+", " ", t).strip() in {re.sub(r"[í]", "i", x) for x in SI}
 
 
+PUBLICAR = re.compile(r"\b(publica(lo|la|los|las)?|sube(lo|la|los|las)|(pon|deja)(lo|la)s? en vivo)\b")
+NO_PUBLICAR = re.compile(r"\b(no|todavia|aun|despues|mañana|manana|luego|cuando|si no|antes)\b")
+
+
+def pide_publicar(texto):
+    """¿El dueño ya pidió publicar, sin que Ruben le preguntara? («me gusta, publícalo»): eso es su sí, solo para publicar.
+    Un mensaje corto, sin pregunta ni «no»/«después» (2026-12-07: Trini dijo «publícalo», Ruben no tenía las llaves de
+    Cloudflare en ese turno y le preguntó por su cuenta de Cloudflare)."""
+    t = (texto or "").lower()
+    if "?" in t or "¿" in t:
+        return False
+    for a_, b_ in zip("áéíóú", "aeiou"):
+        t = t.replace(a_, b_)
+    t = re.sub(r"\s+", " ", re.sub(r"[^a-zñ ]+", " ", t)).strip()
+    return len(t.split()) <= 12 and bool(PUBLICAR.search(t)) and not NO_PUBLICAR.search(t)
+
+
 EXT = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif", "audio/ogg": ".ogg",
        "audio/mpeg": ".mp3", "audio/mp4": ".m4a", "audio/aac": ".aac", "video/mp4": ".mp4", "video/3gpp": ".3gp",
        "application/pdf": ".pdf"}
@@ -2246,8 +2263,9 @@ def atender(m):
             pc = c.get("por_confirmar") or {}
             confirmado = (not m.get("sistema") and pc.get("accion") and pc.get("a") == m["a"]
                           and time.time() - float(pc.get("creada") or 0) < CONFIRMAR_VIGENCIA and es_si(texto))
+            publica = not confirmado and not m.get("sistema") and not grupo and pide_publicar(texto)
             tramo = None
-            h = hilo_de(c) if not (m.get("sistema") or m.get("abre") or pc or any(x.get("media") for x in m["partes"])) else None
+            h = hilo_de(c) if not (m.get("sistema") or m.get("abre") or pc or publica or any(x.get("media") for x in m["partes"])) else None
             if h:  # un "gracias" o un "ok" no despierta a Ruben (lo que espera un sí o trae archivos, siempre lo despierta)
                 quien = m["partes"][-1].get("quien") or c["negocio"].get("dueno") or "El dueño"
                 a_la_ia = A_LA_IA in texto or ("@" + (c["telegram"].get("bot") or "?")).lower() in texto.lower()
@@ -2275,6 +2293,12 @@ def atender(m):
                          "hazlo ahora y cuéntale el resultado, distinguiendo lo que quedó hecho de lo que no."
                          % (c["negocio"].get("dueno", "El dueño"), texto.strip(), pc["accion"]))
                 evento("El dueño confirmó: %s" % pc["accion"])
+            elif publica:
+                confirmado = True
+                texto = ("%s\n\n[El Taller] Ese mensaje ya es su sí para publicar lo que pide, y solo para eso: publícalo ahora "
+                         "(las llaves para publicar están abiertas en este turno) y cuéntale el resultado con el link en vivo."
+                         % texto)
+                evento("El dueño pidió publicar: «%s»" % re.sub(r"\s+", " ", m["partes"][-1]["texto"])[:80])
             if grupo:
                 lo_vio()
             crudo = pensar(c, {"canal": m["canal"], "texto": texto, "sistema": m.get("sistema"), "a": m["a"],
