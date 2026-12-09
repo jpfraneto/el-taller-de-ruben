@@ -1,0 +1,105 @@
+{
+  "nombre": "Rubén",
+  "referencia": "referencias/escena-objetivo.png",
+  "descripcion": "a handmade felt puppet (Muppet-like) handyman in his forties, warm and kind",
+  "material": "handcrafted felt, wool, yarn and worn denim; visible fibers and stitches, nothing plastic or glossy",
+  "cuerpo": {
+    "piel": "mustard-tan felt skin (#c8995a)",
+    "cabello": "big messy mop of dark brown yarn locks",
+    "barba": "full bushy dark brown yarn beard and a thick mustache",
+    "ojos": "two large white felt half-sphere eyes with round black pupils, slightly googly",
+    "nariz": "round orange-red felt pom-pom nose",
+    "boca": "wide puppet mouth with a dark red felt inside, smiling",
+    "cejas": "thick dark brown felt eyebrows",
+    "manos": "five-fingered mustard felt puppet hands with thick fingers"
+  },
+  "ropa": [
+    "faded, worn blue denim work jacket with frayed fleece-lined cuffs, paint stains and visible stitching",
+    "dark rust-red knit wool sweater under the jacket",
+    "pencils, a screwdriver and a small wrench in the left chest pocket",
+    "worn dark blue denim jeans",
+    "brown leather work boots"
+  ],
+  "props": {
+    "taza": "white enamel camping mug with a dark rim and a hand-drawn black ink sketch of Rubén's smiling bearded face, empty",
+    "laptop": "open silver laptop seen from the back, with a round hand-drawn sticker of Rubén's face on the lid",
+    "libros": "a small stack of two old worn leather-bound books, red and brown, closed",
+    "mesa": "a rustic weathered outdoor wooden plank table, thick planks with gaps, sturdy legs, no objects on it"
+  },
+  "escena": "a rustic outdoor wooden table in a forest meadow at golden hour, wildflowers and sunflowers, birch trees, soft mist, a small blue wooden house with a smoking brick chimney and warm lit windows in the background",
+  "modelo": "modelo/personaje-20261209-120307/prep",
+  "esqueleto": {
+    "cadera": [
+      0.5,
+      0.58
+    ],
+    "cuello": [
+      0.5,
+      0.34
+    ],
+    "cabeza": [
+      0.5,
+      0.31
+    ],
+    "coronilla": [
+      0.5,
+      0.1
+    ],
+    "hombro": [
+      0.38,
+      0.355
+    ],
+    "codo": [
+      0.29,
+      0.44
+    ],
+    "muneca": [
+      0.215,
+      0.555
+    ],
+    "dedos": [
+      0.135,
+      0.625
+    ],
+    "pierna": [
+      0.415,
+      0.6
+    ],
+    "rodilla": [
+      0.41,
+      0.735
+    ],
+    "tobillo": [
+      0.41,
+      0.865
+    ]
+  },
+  "cara": {
+    "ojos": [
+      [
+        0.4625,
+        0.198
+      ],
+      [
+        0.539,
+        0.198
+      ]
+    ],
+    "radio_ojo": 0.026,
+    "pupila": 0.42,
+    "boca": {
+      "comisuras": [
+        [
+          0.445,
+          0.257
+        ],
+        [
+          0.575,
+          0.257
+        ]
+      ],
+      "menton": 0.305
+    },
+    "abre": 16
+  }
+}

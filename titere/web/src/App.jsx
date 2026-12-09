@@ -1,0 +1,78 @@
+import { Suspense, useEffect, useRef, useState } from "react";
+import { Canvas } from "@react-three/fiber";
+import Escena from "./escena/Escena.jsx";
+import { Cabeza } from "./escena/estados.js";
+import { OS_INICIAL, MOVIL, linea, seguirAvance, PASOS, panel } from "./instalar.js";
+
+const SISTEMAS = [
+  { os: "mac", nombre: "macOS", icono: <path d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8s2 .8 3.4.8c1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9-.1 0-2.7-1-2.7-4.1zM13.9 5c.7-.9 1.2-2 1-3.2-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.2.1 2.3-.6 3.1-1.5z" /> },
+  { os: "linux", nombre: "Linux", icono: <path d="M12 2c-2.2 0-3.6 1.9-3.6 4.6 0 1.6-.6 2.6-1.6 4-1.2 1.6-2.4 3.4-2.4 5.7 0 .5.1.9.2 1.3-.7.4-1.5 1-1.5 1.9 0 1.4 2 1.6 3.4 2.2 1.1.4 1.8.4 2.4-.2.9.4 2 .6 3.1.6s2.2-.2 3.1-.6c.6.6 1.3.6 2.4.2 1.4-.6 3.4-.8 3.4-2.2 0-.9-.8-1.5-1.5-1.9.1-.4.2-.8.2-1.3 0-2.3-1.2-4.1-2.4-5.7-1-1.4-1.6-2.4-1.6-4C15.6 3.9 14.2 2 12 2zm-1.6 4.2c.4 0 .7.5.7 1.1s-.3 1.1-.7 1.1-.7-.5-.7-1.1.3-1.1.7-1.1zm3.2 0c.4 0 .7.5.7 1.1s-.3 1.1-.7 1.1-.7-.5-.7-1.1.3-1.1.7-1.1zM12 9c.9 0 2 .6 2 1s-1.1 1-2 1-2-.6-2-1 1.1-1 2-1z" /> },
+  { os: "win", nombre: "Windows", icono: <path d="M3 5.5 10.4 4.5v7H3zm8.3-1.1L21 3v8.5h-9.7zM3 12.5h7.4v7L3 18.5zm8.3 0H21V21l-9.7-1.4z" /> },
+];
+
+const AVANZA = { empezo: 12, python: 38, git: 52, taller: 70, arranca: 90 };
+
+export default function App() {
+  const [os, setOs] = useState(OS_INICIAL);
+  const [copiado, setCopiado] = useState(false);
+  const [av, setAv] = useState({ paso: null });
+  const cabeza = useRef(null);
+  if (!cabeza.current) cabeza.current = new Cabeza();
+
+  useEffect(() => seguirAvance((d) => {
+    setAv(d);
+    if (d.paso === "listo" || d.paso === "servidor") cabeza.current.listo();
+    // de la misión 0 a la 1: la misma pestaña entra al panel de su computador (Rubén alcanza a saludar)
+    if (d.paso === "listo" && !d.abrio && !document.hidden) setTimeout(() => location.assign(panel(d)), 3200);
+  }), []);
+
+  const texto = linea(os);
+  async function copiar() {
+    try { await navigator.clipboard.writeText(texto); } catch {
+      const r = document.createRange(); r.selectNodeContents(document.querySelector(".caja code"));
+      getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand("copy");
+    }
+    setCopiado(true); setTimeout(() => setCopiado(false), 1800);
+    cabeza.current.copio();
+  }
+
+  const p = av.paso;
+  return (
+    <>
+      <div className="lienzo">
+        <Canvas shadows dpr={[1, 2]} camera={{ fov: 30, position: [0, 1.32, 3.6], near: 0.1, far: 100 }}
+                gl={{ antialias: true, powerPreference: "high-performance" }}>
+          <Suspense fallback={null}>
+            <Escena cabeza={cabeza.current} />
+          </Suspense>
+        </Canvas>
+      </div>
+      <main className="capa">
+        <h1>crea a tu rubén</h1>
+        <div />
+        <section className="linea" aria-label="Instalar Rubén">
+          <div className="sos" role="group" aria-label="Tu sistema">
+            {SISTEMAS.map((s) => (
+              <button key={s.os} aria-pressed={os === s.os} onClick={() => setOs(s.os)}>
+                <svg viewBox="0 0 24 24" aria-hidden="true">{s.icono}</svg>{s.nombre}
+              </button>
+            ))}
+          </div>
+          <div className="caja">
+            <code>{texto}</code>
+            <button onClick={copiar} aria-label={copiado ? "Copiado" : "Copiar"} title={copiado ? "Copiado" : "Copiar"}>
+              {copiado
+                ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5 10 17 19 7" /></svg>
+                : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5" /><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" /></svg>}
+            </button>
+          </div>
+          <div className="estado" aria-live="polite">
+            {p === "listo" && av.abrio ? <>{PASOS.listo} <a href={panel(av)}>Ir a Rubén →</a></>
+              : p && PASOS[p] ? <>{PASOS[p]}{AVANZA[p] && <div className="barra"><i style={{ width: AVANZA[p] + "%" }} /></div>}</>
+              : MOVIL ? "Pégala en el Terminal de tu computador." : null}
+          </div>
+        </section>
+      </main>
+    </>
+  );
+}

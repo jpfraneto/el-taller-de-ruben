@@ -1,0 +1,8 @@
+.nube.json
+# modelos crudos (decenas de MB); el GLB final optimizado vive en puerta/
+personajes/*/modelo/
+web/node_modules/
+web/dist/
+# lo que deja armar.py (se rehace con él); la web usa la copia optimizada de web/public/escena
+personajes/*/web/*.glb
+personajes/*/web/_g-*.png
