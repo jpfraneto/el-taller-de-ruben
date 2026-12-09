@@ -46,7 +46,7 @@ try:  # el bot propio del dueño (0.15). Mismo cuidado que hilo.py: un copiador 
 except ImportError:
     telegram = None
 
-VERSION = "0.17.0"
+VERSION = "0.17.1"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -5006,7 +5006,7 @@ def app_codigo():
 def app_enlace(c):
     """El link para emparejar un teléfono, o "" si su dirección todavía no está."""
     url = (c.get("direccion") or {}).get("url")
-    return "%s/app/#e=%s" % (url, app_codigo()) if url else ""
+    return "%s/app/?e=%s" % (url, app_codigo()) if url else ""
 
 
 def app_canjear(codigo, nombre):
@@ -5211,9 +5211,11 @@ def app_servir_archivo(h, ruta, mime):
             falta -= len(b)
 
 
-def app_pagina(h, nombre, tipo):
+def app_pagina(h, nombre, tipo, cambios=()):
     with open(os.path.join(AQUI, nombre), "rb") as f:
         cuerpo = f.read()
+    for a, b in cambios:
+        cuerpo = cuerpo.replace(a, b)
     h.send_response(200)
     for k, v in (("Content-Type", tipo), ("Content-Length", str(len(cuerpo))), ("Cache-Control", "no-cache"),
                  ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), ("X-Frame-Options", "DENY")):
@@ -5225,7 +5227,11 @@ def app_pagina(h, nombre, tipo):
 def app_get(h, u):
     q = dict(urllib.parse.parse_qsl(u.query))
     if u.path in ("/app", "/app/"):
-        return app_pagina(h, "app.html", "text/html; charset=utf-8")
+        # iPhone: «Agregar a inicio» toma el manifiesto que la página trajo al cargar, y la app instalada no ve lo de Safari.
+        # Por eso el código va escrito en el manifiesto desde el servidor (start_url con el código), no puesto después.
+        e = q.get("e", "")
+        cambios = [(b'href="/app/manifest.json"', b'href="/app/manifest.json?e=' + e.encode() + b'"')] if re.fullmatch(r"[\w-]{8,40}", e) else []
+        return app_pagina(h, "app.html", "text/html; charset=utf-8", cambios)
     if u.path == "/app/sw.js":
         return app_pagina(h, "app-sw.js", "text/javascript; charset=utf-8")
     if u.path == "/app/icono.png":
@@ -5278,6 +5284,8 @@ def app_post(h, u):
         d = json.loads(h.cuerpo(64 << 10) or b"{}")
     except ValueError:
         return h.responder(400, {"error": "json"})
+    if u.path == "/app/api/codigo":  # un teléfono ya emparejado en Safari pide uno para su app de la pantalla de inicio
+        return h.responder(200, {"codigo": app_codigo()})
     if u.path == "/app/api/mensaje":
         texto = str(d.get("texto") or "").strip()[:8000]
         if not texto:

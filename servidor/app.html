@@ -79,6 +79,8 @@
   #puerta img { width: 120px; height: 120px; border-radius: 28px; }
   #puerta h1 { font: 700 26px var(--serif); color: var(--tinta); margin: 16px 0 8px; }
   #puerta p { color: var(--suave); }
+  #puerta-pegar { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; }
+  #puerta-pegar.oculto { display: none; }
   #puerta .pasos { text-align: left; background: var(--papel2); border: 1px solid var(--linea); border-radius: 14px; padding: 12px 16px; margin: 16px 0; }
   .oculto { display: none !important; }
 </style>
@@ -97,6 +99,10 @@
     </ol>
   </div>
   <button id="puerta-aqui" class="boton oculto">Seguir aquí, sin instalar</button>
+  <div id="puerta-pegar" class="oculto">
+    <input type="text" id="pegar-link" placeholder="Pega aquí el link de tu app" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button id="pegar-entrar" class="boton">Entrar</button>
+  </div>
 </div>
 
 <div id="app" class="oculto" style="display:flex;flex-direction:column;flex:1;min-height:0">
@@ -167,6 +173,7 @@
   const codigoUrl = () => (new URLSearchParams(location.hash.slice(1)).get("e")) || (new URLSearchParams(location.search).get("e")) || "";
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   const instalada = window.navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+  const enSafariIphone = ios && !instalada;
   const nombreTelefono = () => (/iphone/i.test(navigator.userAgent) ? "iPhone" : /ipad/i.test(navigator.userAgent) ? "iPad" :
     /android/i.test(navigator.userAgent) ? "Android" : "Navegador");
 
@@ -178,6 +185,7 @@
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.llave) throw new Error(j.error || "No pude conectar");
       llave = j.llave; guardar("ruben-llave", llave);
+      if (enSafariIphone) return prepararInicio();  // por si después la agrega a inicio: que esa app tenga su código
       history.replaceState(null, "", "/app/");
       arrancar();
     } catch (e) {
@@ -187,7 +195,10 @@
 
   function mostrarPuerta(texto) {
     $("app").classList.add("oculto"); $("puerta").classList.remove("oculto");
-    $("puerta-texto").textContent = texto || "Para entrar, pídele a Rubén el link de tu app (escríbele «quiero la app») o escanea el QR del panel en tu computador.";
+    $("puerta-ios").classList.add("oculto"); $("puerta-aqui").classList.add("oculto"); $("puerta-pegar").classList.remove("oculto");
+    $("puerta-texto").textContent = texto || (instalada
+      ? "Para entrar, pega aquí el link de tu app (pídeselo a Rubén: «quiero la app»), o escanea otra vez el QR del panel con la cámara y elige «Agregar a inicio» sin tocar nada más."
+      : "Para entrar, pídele a Rubén el link de tu app (escríbele «quiero la app») o escanea el QR del panel en tu computador.");
   }
 
   function emparejar() {
@@ -196,6 +207,7 @@
     if (ios && !instalada) {  // en iPhone, la app instalada no ve lo de Safari: el código viaja en el manifiesto y se usa allá
       $("manifiesto").href = "/app/manifest.json?e=" + encodeURIComponent(codigo);
       mostrarPuerta("Este link conecta tu teléfono con Rubén, que vive en tu computador.");
+      $("puerta-pegar").classList.add("oculto");
       $("puerta-ios").classList.remove("oculto");
       $("puerta-aqui").classList.remove("oculto");
       $("puerta-aqui").onclick = () => canjear(codigo);
@@ -203,6 +215,18 @@
     }
     canjear(codigo);
   }
+
+  // Safari ya emparejado: la app de la pantalla de inicio no ve su llave. La página se recarga con un código nuevo, que el
+  // servidor escribe en el manifiesto: si la agrega a inicio, esa app entra sola.
+  async function prepararInicio() {
+    try { const j = await api("codigo", { method: "POST", json: {} }); location.replace("/app/?e=" + encodeURIComponent(j.codigo)); }
+    catch (e) { history.replaceState(null, "", "/app/"); arrancar(); }
+  }
+
+  $("pegar-entrar").onclick = () => {
+    const t = $("pegar-link").value.trim(), m = t.match(/[?#&]e=([\w-]{8,40})/) || t.match(/^([\w-]{8,40})$/);
+    if (m) canjear(m[1]); else $("puerta-texto").textContent = "Ese no parece el link de tu app. Pídele uno a Rubén (escríbele «quiero la app»).";
+  };
 
   // ───── la app ─────
   async function arrancar() {
@@ -363,7 +387,11 @@
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden && llave) refrescarEstado(); });
 
-  if (codigoUrl() && !llave) emparejar(); else if (llave) arrancar(); else mostrarPuerta("");
+  if (enSafariIphone && location.hash && codigoUrl()) location.replace("/app/?e=" + encodeURIComponent(codigoUrl()));  // links viejos (#e=)
+  else if (codigoUrl() && !llave) emparejar();
+  else if (llave && enSafariIphone && !codigoUrl()) prepararInicio();
+  else if (llave) arrancar();
+  else mostrarPuerta("");
 })();
 </script>
 </body>
