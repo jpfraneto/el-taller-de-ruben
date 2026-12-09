@@ -31,7 +31,9 @@
     // RUBEN_WA "0": Rubén no contesta por WhatsApp (rubenTexto), solo por Telegram.
     "RUBEN_WA": "0",
     "RUBEN_CLIENTE_PROPIO": "9xukb1ACO7g7-G5JMTs_8-Kw",
-    "RUBEN_CUENTA_PROPIA": "jpbrOUeA0fE9dA"
+    "RUBEN_CUENTA_PROPIA": "jpbrOUeA0fE9dA",
+    "CF_ACCOUNT_ID": "5bb865f8b42a99f5d99df8d803744923",  // las direcciones <nombre>.turuben.cl (POST /direccion); el secreto CF_API_TOKEN
+    "CF_ZONE_ID": "0f5a1d47e320b27a141cd993b0d42c37"      //   puede: cuenta → Cloudflare Tunnel Edit, zona turuben.cl → DNS Edit
   },
   "observability": { "enabled": true }
 }

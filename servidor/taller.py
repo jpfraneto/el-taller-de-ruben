@@ -46,7 +46,7 @@ try:  # el bot propio del dueño (0.15). Mismo cuidado que hilo.py: un copiador 
 except ImportError:
     telegram = None
 
-VERSION = "0.16.1"
+VERSION = "0.17.0"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -1532,7 +1532,8 @@ def pensar(c, mensaje, confirmado=False, abre=False, tramo=None):
         c = cargar()
         with open(os.path.join(AQUI, "maestro.md"), encoding="utf-8") as f:
             maestro = f.read()
-        canal = {"whatsapp": "WhatsApp", "instagram": "Instagram", "telegram": "Telegram", "panel": "el panel (prueba)"}.get(mensaje["canal"], "chat")
+        canal = {"whatsapp": "WhatsApp", "instagram": "Instagram", "telegram": "Telegram", "panel": "el panel (prueba)",
+                 "app": "la app de Rubén en su teléfono"}.get(mensaje["canal"], "chat")
         # Lo que cambia en cada mensaje (la hora, el canal) va en el mensaje, no aquí: si el principio de la sesión
         # cambia, su caché no sirve y cada mensaje se paga entero.
         maestro += "\n\n## Este negocio\nEl dueño se llama %s. Cada mensaje trae la fecha y por dónde llegó.\n" % (
@@ -1704,8 +1705,8 @@ _mundo_cerrojo = threading.Lock()
 
 def en_negocio(c, nombre):
     """(ruta, cómo se le nombra a Rubén) de negocio/<nombre>; en una carpeta de antes de El Taller, en su raíz."""
-    d = carpeta(c)
-    rel = ("negocio/" if os.path.isdir(os.path.join(d, "negocio")) else "") + nombre
+    d = carpeta(c)  # (por su memoria, que no cambia: una carpeta de antes puede llegar a tener negocio/material de la app)
+    rel = ("negocio/" if memoria_de(c).startswith("negocio/") else "") + nombre
     return os.path.join(d, *rel.split("/")), rel
 
 
@@ -2140,6 +2141,7 @@ PIDE_SI = re.compile(r"(dime|resp[oó]nde(me)?|me dices|escr[ií]beme|cont[eé]s
 CONFIRMAR_VIGENCIA = 6 * 3600  # un sí sirve para lo que Ruben preguntó en las últimas 6 horas
 SISTEMA = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?SISTEMA\s*:\s*(.+?)[*_`\s]*$", re.M)  # cambiar el sistema: pide el PIN
 ARCHIVO = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?ARCHIVO\s*:\s*(.+?)\s*$", re.M)  # mandarle un archivo al dueño
+APP_MARCA = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?APP[*_`\s]*$", re.M)  # el dueño quiere la app: El Taller le manda el link
 SILENCIO = "(silencio)"  # lo que responde Rubén en un grupo cuando el mensaje no era para él
 OTRO_RUBEN = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?OTRO\s+RUB[EÉ]N\s*:\s*(.+?)[*_`\s]*$", re.M)  # el dueño quiere otro Rubén
 PIN_VIGENCIA = 15 * 60
@@ -2179,6 +2181,8 @@ MEDIA_MAX = 100 << 20
 def bajar_media(c, media):
     """Lo que el dueño manda (foto, audio, video, documento) se guarda en su material: negocio/material/whatsapp/AAAA-MM-DD/.
     Meta da un link que vence en minutos; el archivo es lo que queda. Devuelve la ruta dentro de la carpeta."""
+    if media.get("canal") == "app":  # subió por la app: ya está en su carpeta
+        return media["ruta"]
     w, ver = c["whatsapp"], c["meta"]["graph_version"]
     tope = MEDIA_MAX
     if media.get("canal") == "telegram":  # su bot: el link lleva el token, así que no se anota en ningún lado
@@ -2517,6 +2521,8 @@ def enviar(c, canal, a, texto):
         wa_enviar(c, a, texto)
     elif canal == "instagram":
         ig_enviar(c, a, texto)
+    elif canal == "app":
+        app_mensaje("ruben", texto)
     elif canal == "telegram":
         telegram.enviar(c["telegram"]["token"], a, texto)
         if not c["telegram"].get("respondio_en"):  # la misión «Salúdalo» se cumple con su primera respuesta
@@ -2562,7 +2568,7 @@ def atender(m):
     cliente = m.get("rol") == "cliente"
     tarea_estado(m["ids"], "trabajando")
     listo = threading.Event()
-    if not cliente and not m.get("sistema") and m["canal"] in ("whatsapp", "instagram", "telegram"):
+    if not cliente and not m.get("sistema") and m["canal"] in ("whatsapp", "instagram", "telegram", "app"):
         def todavia():
             if not listo.wait(AVISO_TRABAJANDO):
                 try:
@@ -2647,11 +2653,19 @@ def atender(m):
         cambio = [x.strip() for x in SISTEMA.findall(crudo)] if not cliente and not m.get("abre") else []
         archivos = [x.strip() for x in ARCHIVO.findall(crudo)][:5] if not cliente else []
         otro = [x.strip() for x in OTRO_RUBEN.findall(crudo)] if not cliente else []
+        pide_app = bool(APP_MARCA.search(crudo)) and not cliente
+        crudo = APP_MARCA.sub("", crudo)
         respuesta = para_chat(OTRO_RUBEN.sub("", ARCHIVO.sub("", SISTEMA.sub("", CONFIRMAR.sub("", AVISO.sub("", crudo))))), m["canal"])
         if respuesta.strip().strip("*_").lower() == SILENCIO:  # en un grupo, lo que no era para él: no se manda nada
             respuesta = ""
         if del_mundo:  # «Anotado para siempre: …»: que vea que quedó
             respuesta = (respuesta + "\n\n" if respuesta else "") + "\n".join(del_mundo)
+        if pide_app:
+            enlace = app_enlace(cargar())
+            respuesta = (respuesta + "\n\n" if respuesta else "") + (
+                ("Tu app de Rubén: %s\nÁbrelo en tu teléfono (sirve una vez, por 30 minutos). En iPhone: toca Compartir → «Agregar a "
+                 "inicio» y abre Rubén desde ahí." % enlace) if enlace else
+                "Tu app todavía no tiene dirección: la estoy preparando y te aviso apenas esté.")
         if cambio:
             original = "\n\n".join(x["texto"] for x in m["partes"] if not m.get("sistema"))
             respuesta = (respuesta + "\n\n" if respuesta else "") + pedir_pin(c, m, cambio[-1][:300], original)
@@ -2675,6 +2689,8 @@ def atender(m):
             try:
                 if m["canal"] == "telegram":
                     nombre = tg_archivo(cargar(), m["a"], ruta)
+                elif m["canal"] == "app":
+                    nombre = app_archivo(cargar(), m["a"], ruta)
                 elif m["canal"] != "whatsapp":
                     raise ValueError("por aquí todavía no puedo mandar archivos, solo por WhatsApp o Telegram")
                 else:
@@ -2963,7 +2979,8 @@ def chk_tunel():
 
 
 def cloudflared_bin():
-    for p in (os.path.join(PRIV, "bin", "cloudflared"), shutil.which("cloudflared") or ""):
+    for p in (os.path.join(PRIV_RAIZ, "bin", "cloudflared" + (".exe" if WIN else "")), os.path.join(PRIV, "bin", "cloudflared"),
+              shutil.which("cloudflared") or ""):
         if p and os.path.exists(p):
             return p
     return ""
@@ -3495,6 +3512,10 @@ def cuidar_hijos():
             publicar_ventana()
         except Exception as e:  # noqa: BLE001
             evento("No pude publicar la ventana: %s" % e, "aviso")
+        try:
+            direccion_asegurar(c)
+        except Exception as e:  # noqa: BLE001
+            evento("La dirección de la app: %s" % e, "aviso")
         time.sleep(20)
 
 
@@ -4269,7 +4290,7 @@ def actualizar():
                 raise RuntimeError("paquete inválido")
         t.extractall(tmp, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
     src = os.path.join(tmp, "servidor")
-    for f in ("taller.py", "hilo.py", "guardia.py", "correo.py", "navegador.py", "telegram.py", "panel.html", "panel-avanzado.html", "maestro.md", "atencion.md", "instalar.sh"):
+    for f in ("taller.py", "hilo.py", "guardia.py", "correo.py", "navegador.py", "telegram.py", "panel.html", "panel-avanzado.html", "app.html", "app-sw.js", "maestro.md", "atencion.md", "instalar.sh"):
         if os.path.exists(os.path.join(src, f)):
             shutil.copy2(os.path.join(src, f), os.path.join(AQUI, f))
     for d_ in ("plantilla", "pasarela", "img"):
@@ -4857,6 +4878,12 @@ def accion(ruta, d):
             raise ValueError("Aprieta Entrar de nuevo")
         p.stdin.write(d.get("codigo", "").strip() + "\n")
         p.stdin.flush()
+    elif ruta == "/api/app/quitar":  # un teléfono que ya no entra a la app (su llave deja de servir al tiro)
+        with _app_cerrojo:
+            e = app_leer()
+            e["dispositivos"] = [x for x in e["dispositivos"] if x["id"] != d.get("id")]
+            app_guardar(e)
+        evento("Se quitó un teléfono de la app de Rubén")
     elif ruta == "/api/apple":
         trabajo("apple", herramientas_apple)
     elif ruta == "/api/actualizar":
@@ -4898,19 +4925,434 @@ def accion(ruta, d):
 
 
 def descargar_cloudflared():
-    """Baja el túnel oficial de Cloudflare (GitHub de cloudflare/cloudflared) a la carpeta privada."""
-    if sys.platform != "darwin":
-        raise ValueError("Por ahora solo en Mac")
-    arq = "arm64" if os.uname().machine == "arm64" else "amd64"
-    url = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-%s.tgz" % arq
-    destino = os.path.join(PRIV, "bin")
+    """Baja el túnel oficial de Cloudflare (GitHub de cloudflare/cloudflared) a la carpeta privada que comparten sus Rubén.
+    Mac (tgz), Linux y Windows (el programa solo)."""
+    base = "https://github.com/cloudflare/cloudflared/releases/latest/download/"
+    maq = platform_maquina()
+    arq = "arm64" if maq in ("arm64", "aarch64") else "amd64"
+    destino = os.path.join(PRIV_RAIZ, "bin")
     os.makedirs(destino, exist_ok=True)
-    tgz = os.path.join(destino, "cloudflared.tgz")
-    urllib.request.urlretrieve(url, tgz)
-    subprocess.run(["tar", "-xzf", tgz, "-C", destino], check=True)
-    os.remove(tgz)
-    os.chmod(os.path.join(destino, "cloudflared"), 0o755)
+    final = os.path.join(destino, "cloudflared" + (".exe" if WIN else ""))
+    if sys.platform == "darwin":
+        url = base + "cloudflared-darwin-%s.tgz" % arq
+        tgz = os.path.join(destino, "cloudflared.tgz")
+        urllib.request.urlretrieve(url, tgz)
+        subprocess.run(["tar", "-xzf", tgz, "-C", destino], check=True)
+        os.remove(tgz)
+    else:
+        url = base + ("cloudflared-windows-amd64.exe" if WIN else "cloudflared-linux-%s" % arq)
+        urllib.request.urlretrieve(url, final + ".tmp")
+        os.replace(final + ".tmp", final)
+    if not WIN:
+        os.chmod(final, 0o755)
     evento("Túnel descargado (%s)" % url)
+
+
+def platform_maquina():
+    import platform
+    return platform.machine().lower()
+
+
+# ───────────────────────── la app de Rubén en el teléfono ─────────────────────────
+# 2026-12-09 (JP): una forma directa de hablarle a Rubén, subirle videos de cualquier tamaño y ver las misiones (las que le
+# dio Rubén y las que le dio a Rubén). No es una app de tienda ni un servidor central: la sirve el computador del dueño (su
+# nodo), en <nombre>.turuben.cl, por un túnel que crea el reparto y que solo deja pasar /app. El teléfono queda emparejado
+# con un QR del panel o un link que le manda Rubén por el chat: un código de una vez → una llave por teléfono, que se quita.
+APP_ESTADO = os.path.join(PRIV, "app.json")       # códigos vivos y teléfonos emparejados (solo el sha256 de cada llave)
+APP_MENSAJES = "app.jsonl"                         # la conversación tal como se ve en la app
+APP_SUBIDAS = os.path.join(PRIV, "subidas")        # lo que va llegando a pedazos (fuera de la carpeta del negocio)
+APP_CODIGO_VIDA = 30 * 60                          # alcanza para abrir el link, agregarlo a inicio y abrirlo desde ahí
+APP_PEDAZO = 16 << 20                              # Cloudflare corta los cuerpos de más de 100 MB: se sube de a 16 MB
+APP_ARCHIVO_MAX = 8 << 30
+_app_cerrojo = threading.Lock()
+_app_nuevo = threading.Condition()
+_app_fallas = {"desde": 0.0, "n": 0}
+_direccion = {"intento": 0.0, "aviso": "", "bajando": False}
+
+
+def app_leer():
+    try:
+        with open(APP_ESTADO, encoding="utf-8") as f:
+            e = json.load(f)
+    except (OSError, ValueError):
+        e = {}
+    e.setdefault("codigos", [])
+    e.setdefault("dispositivos", [])
+    return e
+
+
+def app_guardar(e):
+    os.makedirs(PRIV, mode=0o700, exist_ok=True)
+    fd = os.open(APP_ESTADO + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(e, f, ensure_ascii=False, indent=1)
+    os.replace(APP_ESTADO + ".tmp", APP_ESTADO)
+
+
+def _h(t):
+    return hashlib.sha256(t.encode()).hexdigest()
+
+
+def app_codigo():
+    """Un código de una vez para emparejar un teléfono (vive APP_CODIGO_VIDA)."""
+    codigo = secrets.token_urlsafe(12)
+    with _app_cerrojo:
+        e = app_leer()
+        e["codigos"] = [x for x in e["codigos"] if x["vence"] > time.time()][-9:] + [{"h": _h(codigo), "vence": time.time() + APP_CODIGO_VIDA}]
+        app_guardar(e)
+    return codigo
+
+
+def app_enlace(c):
+    """El link para emparejar un teléfono, o "" si su dirección todavía no está."""
+    url = (c.get("direccion") or {}).get("url")
+    return "%s/app/#e=%s" % (url, app_codigo()) if url else ""
+
+
+def app_canjear(codigo, nombre):
+    """Código de una vez → la llave de ese teléfono (o None). Muchos intentos fallidos seguidos: se frena 10 minutos."""
+    with _app_cerrojo:
+        if time.time() - _app_fallas["desde"] > 600:
+            _app_fallas.update(desde=time.time(), n=0)
+        if _app_fallas["n"] >= 20:
+            return None
+        e = app_leer()
+        vivo = next((x for x in e["codigos"] if x["vence"] > time.time() and hmac.compare_digest(x["h"], _h(codigo or ""))), None)
+        if not vivo:
+            _app_fallas["n"] += 1
+            return None
+        e["codigos"].remove(vivo)
+        llave = secrets.token_urlsafe(32)
+        e["dispositivos"].append({"id": secrets.token_hex(4), "h": _h(llave), "nombre": re.sub(r"\s+", " ", nombre or "")[:60] or "Teléfono",
+                                  "creado": ahora(), "visto": ahora()})
+        app_guardar(e)
+    evento("Un teléfono quedó emparejado con la app de Rubén (%s)" % (nombre or "sin nombre"))
+    return llave
+
+
+def app_dispositivo(llave):
+    if not llave:
+        return None
+    h = _h(llave)
+    with _app_cerrojo:
+        e = app_leer()
+        d = next((x for x in e["dispositivos"] if hmac.compare_digest(x["h"], h)), None)
+        if d and d.get("visto", "")[:15] != ahora()[:15]:  # (se anota cada ~10 minutos, no en cada pedido)
+            d["visto"] = ahora()
+            app_guardar(e)
+    return d
+
+
+def app_mensaje(de, texto, **extra):
+    """Una línea de la conversación en la app ("tu" o "ruben") y despierta a los teléfonos que esperan."""
+    anotar(APP_MENSAJES, t=time.time(), de=de, texto=texto, **extra)
+    with _app_nuevo:
+        _app_nuevo.notify_all()
+
+
+def app_firma(disp, fid):
+    """El link de un archivo para <img>/<video> (no mandan cabeceras): sirve solo para ese archivo y ese teléfono."""
+    return "/app/api/archivo/%s?d=%s&f=%s" % (fid, disp["id"], hmac.new(disp["h"].encode(), fid.encode(), hashlib.sha256).hexdigest()[:32])
+
+
+def app_mensajes(disp, desde=0.0, esperar=False):
+    def nuevos():
+        return [x for x in leer(APP_MENSAJES, 300) if float(x.get("t") or 0) > desde]
+    out = nuevos()
+    if not out and esperar:
+        with _app_nuevo:
+            _app_nuevo.wait(25)
+        out = nuevos()
+    return [dict({k: v for k, v in x.items() if k != "adjunto"}, **({"archivo": dict(
+        {k: x["adjunto"].get(k) for k in ("id", "nombre", "mime", "peso")}, url=app_firma(disp, x["adjunto"]["id"]))} if x.get("adjunto") else {}))
+        for x in out]
+
+
+def app_archivo(c, a, ruta):
+    """Rubén le manda un archivo al dueño por la app: queda en la conversación y se baja de su computador (sin tope)."""
+    ruta, mime = archivo_para_dueno(c, ruta, tope=0)
+    nombre = os.path.basename(ruta)
+    app_mensaje("ruben", "", adjunto={"id": secrets.token_hex(6), "ruta": ruta, "nombre": nombre, "mime": mime, "peso": os.path.getsize(ruta)})
+    return nombre
+
+
+def app_del_dueno(c, texto, media=None):
+    """Lo que el dueño escribe o sube en la app entra a la misma cola y a la misma conversación que su chat privado."""
+    anotar("conversacion.jsonl", de="dueno", canal="app", texto=texto)
+    if c["encendido"]:
+        encolar("app", "app", "dueno", "app:" + secrets.token_hex(6), texto, media)
+    else:
+        app_mensaje("ruben", "Estoy apagado: enciéndeme en el panel de tu computador y lo veo.")
+
+
+def nombre_direccion(c):
+    o = c.get("oficio") or {}
+    n = c["negocio"].get("nombre") or c["negocio"].get("slug") or "ruben"
+    return slug(("%s %s" % (o["nombre"], n)) if RUBEN and o.get("nombre") else n)
+
+
+def direccion_asegurar(c):
+    """Su dirección (<nombre>.turuben.cl): se pide al reparto una vez, se mantiene con el puerto de este Rubén, y su túnel
+    queda encendido. Si el reparto todavía no puede, se reintenta cada 10 minutos sin molestar a nadie."""
+    if not carpeta(c) or os.environ.get("TALLER_SIN_APP"):
+        return
+    d = c.get("direccion") or {}
+    if (not d.get("token") or d.get("puerto") != WEBHOOK_PORT) and time.time() - _direccion["intento"] > 600:
+        _direccion["intento"] = time.time()
+        cuerpo = {"puerto": WEBHOOK_PORT}
+        cuerpo.update({"actual": d["nombre"], "clave": d["clave"]} if d.get("nombre") and d.get("clave") else {"nombre": nombre_direccion(c)})
+        st, j = http("POST", REPARTO + "/direccion", "", cuerpo, timeout=60)
+        if st != 200 or not j.get("token"):
+            aviso = "La dirección de tu app todavía no está: %s" % (j.get("error") or st)
+            if aviso != _direccion["aviso"]:
+                _direccion["aviso"] = aviso
+                evento(aviso, "aviso")
+            return
+        cambiar(lambda c2: c2.setdefault("direccion", {}).update(nombre=j["nombre"], url=j["url"], token=j["token"], puerto=WEBHOOK_PORT,
+                                                                  **({"clave": j["clave"]} if j.get("clave") else {})))
+        evento("Tu app de Rubén vive en %s" % j["url"])
+        p_ = _hijos.pop("direccion", None)
+        if p_ and p_.poll() is None:
+            p_.terminate()
+        d = cargar()["direccion"]
+    if not d.get("token") or _vivo("direccion"):
+        return
+    cf = cloudflared_bin()
+    if not cf and not _direccion["bajando"]:
+        _direccion["bajando"] = True
+        try:
+            descargar_cloudflared()
+        except Exception as e:  # noqa: BLE001
+            evento("No pude bajar el túnel de la app: %s" % e, "aviso")
+        cf = cloudflared_bin()
+    if cf:
+        log = open(os.path.join(PRIV, "direccion.log"), "a")
+        _hijos["direccion"] = subprocess.Popen([cf, "tunnel", "--no-autoupdate", "run", "--token", d["token"]],
+                                               stdout=log, stderr=log, stdin=subprocess.DEVNULL)
+        evento("Túnel de la app encendido (%s)" % d.get("url", ""))
+
+
+def app_subida_meta(sid):
+    if not re.fullmatch(r"[0-9a-f]{16}", sid or ""):
+        return None
+    try:
+        with open(os.path.join(APP_SUBIDAS, sid + ".json"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def app_terminar_subida(c, sid, nota="", mision=""):
+    """La subida completa → su material (con la fecha), a Rubén como cualquier archivo que manda por el chat. Si era la
+    prueba de una misión suya, la misión se cumple con ese archivo."""
+    m = app_subida_meta(sid)
+    parte = os.path.join(APP_SUBIDAS, sid + ".parte")
+    if not m or not os.path.exists(parte) or os.path.getsize(parte) != m["peso"]:
+        raise ValueError("todavía no llega entero")
+    mime = m.get("mime") or ""
+    tipo = "image" if mime.startswith("image/") else "video" if mime.startswith("video/") else "audio" if mime.startswith("audio/") else "document"
+    ext = (os.path.splitext(m["nombre"])[1][:8] or EXT.get(mime) or "").lower()
+    nombre = re.sub(r"[^\w.-]+", "-", os.path.splitext(m["nombre"])[0])[:60].strip("-")
+    dia = os.path.join(*([c["negocio"]["entrada"]] if c["negocio"].get("entrada") else ["negocio", "material", "app"]), time.strftime("%Y-%m-%d"))
+    os.makedirs(os.path.join(carpeta(c), dia), exist_ok=True)
+    rel = os.path.join(dia, "%s-%s%s%s" % (time.strftime("%H%M%S"), MEDIA_NOMBRE.get(tipo, "archivo"), "-" + nombre if nombre else "", ext))
+    shutil.move(parte, os.path.join(carpeta(c), rel))
+    os.remove(os.path.join(APP_SUBIDAS, sid + ".json"))
+    rel = rel.replace(os.sep, "/")
+    evento("Llegó por la app: %s (%d MB)" % (rel, m["peso"] >> 20))
+    app_mensaje("tu", nota, adjunto={"id": sid, "ruta": os.path.join(carpeta(c), rel), "nombre": m["nombre"], "mime": mime, "peso": m["peso"]})
+    texto = "[%s]%s" % (MEDIA_NOMBRE.get(tipo, "archivo"), ("\n" + nota) if nota else "")
+    if mision:
+        abierta = next((x for x in mundo_leer(c)["misiones"] if x.get("id") == mision and x.get("estado") == "abierta" and x.get("para") == "dueno"), None)
+        if abierta:
+            mundo_cambiar(c, lambda w: [x.update(estado="cumplida", prueba=rel, cerrada=time.strftime("%Y-%m-%d %H:%M"))
+                                        for x in w["misiones"] if x.get("id") == mision], "Misión cumplida: %s" % abierta["que"][:60])
+            evento("Misión cumplida (desde la app): %s" % abierta["que"][:80])
+            texto += "\n[El Taller] Con esto cumplió su misión %s («%s»): ya quedó cumplida, con este archivo de prueba." % (mision, abierta["que"])
+    app_del_dueno(c, texto, {"tipo": tipo, "canal": "app", "ruta": rel, "mime": mime, "nombre": m["nombre"]})
+    return rel
+
+
+def app_estado(c):
+    w = mundo_leer(c)
+    return {"negocio": c["negocio"].get("nombre", ""), "dueno": c["negocio"].get("dueno", ""),
+            "ruben": (c.get("oficio") or {}).get("nombre") or c["telegram"].get("nombre") or "Rubén",
+            "meta": w["meta"], "misiones": w["misiones"][-60:], "pedazo": APP_PEDAZO, "encendido": bool(c["encendido"])}
+
+
+def app_servir_archivo(h, ruta, mime):
+    """Un archivo desde el disco, de a pedazos y con Range (el video del teléfono lo pide así para poder adelantarlo)."""
+    peso = os.path.getsize(ruta)
+    desde, hasta = 0, peso - 1
+    r = re.match(r"bytes=(\d*)-(\d*)$", h.headers.get("Range", ""))
+    if r and (r.group(1) or r.group(2)):
+        desde = int(r.group(1)) if r.group(1) else max(0, peso - int(r.group(2)))
+        hasta = min(int(r.group(2)), peso - 1) if r.group(1) and r.group(2) else peso - 1
+        if desde > hasta:
+            return h.responder(416, {"error": "rango"})
+    h.send_response(206 if r else 200)
+    h.send_header("Content-Type", mime or "application/octet-stream")
+    h.send_header("Content-Length", str(hasta - desde + 1))
+    h.send_header("Accept-Ranges", "bytes")
+    h.send_header("Cache-Control", "private, max-age=3600")
+    if r:
+        h.send_header("Content-Range", "bytes %d-%d/%d" % (desde, hasta, peso))
+    h.end_headers()
+    if h.command == "HEAD":
+        return
+    with open(ruta, "rb") as f:
+        f.seek(desde)
+        falta = hasta - desde + 1
+        while falta > 0:
+            b = f.read(min(1 << 20, falta))
+            if not b:
+                break
+            h.wfile.write(b)
+            falta -= len(b)
+
+
+def app_pagina(h, nombre, tipo):
+    with open(os.path.join(AQUI, nombre), "rb") as f:
+        cuerpo = f.read()
+    h.send_response(200)
+    for k, v in (("Content-Type", tipo), ("Content-Length", str(len(cuerpo))), ("Cache-Control", "no-cache"),
+                 ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), ("X-Frame-Options", "DENY")):
+        h.send_header(k, v)
+    h.end_headers()
+    h.wfile.write(cuerpo)
+
+
+def app_get(h, u):
+    q = dict(urllib.parse.parse_qsl(u.query))
+    if u.path in ("/app", "/app/"):
+        return app_pagina(h, "app.html", "text/html; charset=utf-8")
+    if u.path == "/app/sw.js":
+        return app_pagina(h, "app-sw.js", "text/javascript; charset=utf-8")
+    if u.path == "/app/icono.png":
+        return app_pagina(h, os.path.join("img", "app-icono.png"), "image/png")
+    if u.path == "/app/manifest.json":
+        c = cargar()
+        e = q.get("e", "")  # (iPhone: lo de «Agregar a inicio» abre con su propio almacenamiento: el código va en start_url)
+        return h.responder(200, {"name": "Rubén · %s" % (c["negocio"].get("nombre") or "tu negocio"), "short_name": "Rubén",
+                                 "start_url": "/app/" + ("?e=" + urllib.parse.quote(e) if re.fullmatch(r"[\w-]{8,40}", e) else ""),
+                                 "scope": "/app/", "display": "standalone", "background_color": "#ece3cf", "theme_color": "#2c3592",
+                                 "icons": [{"src": "/app/icono.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}]},
+                           "application/manifest+json")
+    m = re.match(r"^/app/api/archivo/([0-9a-f]{12,16})$", u.path)
+    if m:  # con su link firmado (un <video> no manda la llave)
+        d_ = next((x for x in app_leer()["dispositivos"] if x["id"] == q.get("d")), None)
+        if not d_ or not hmac.compare_digest(app_firma(d_, m.group(1)).rsplit("f=", 1)[1], q.get("f", "")):
+            return h.responder(403, {"error": "no"})
+        x = next((y["adjunto"] for y in reversed(leer(APP_MENSAJES, 3000)) if (y.get("adjunto") or {}).get("id") == m.group(1)), None)
+        if not x or not os.path.isfile(x["ruta"]):
+            return h.responder(404, {"error": "no existe"})
+        return app_servir_archivo(h, x["ruta"], x.get("mime"))
+    disp = app_dispositivo((h.headers.get("Authorization") or "").replace("Bearer ", "", 1).strip())
+    if not disp:
+        return h.responder(401, {"error": "emparejar"})
+    c = cargar()
+    if u.path == "/app/api/estado":
+        return h.responder(200, app_estado(c))
+    if u.path == "/app/api/mensajes":
+        return h.responder(200, {"mensajes": app_mensajes(disp, float(q.get("desde") or 0), q.get("esperar") == "1")})
+    m = re.match(r"^/app/api/subir/([0-9a-f]{16})$", u.path)
+    if m:
+        p = os.path.join(APP_SUBIDAS, m.group(1) + ".parte")
+        return h.responder(200, {"recibido": os.path.getsize(p) if os.path.exists(p) else 0})
+    h.responder(404, {"error": "no existe"})
+
+
+def app_post(h, u):
+    if u.path == "/app/api/emparejar":
+        try:
+            d = json.loads(h.cuerpo(4096) or b"{}")
+        except ValueError:
+            return h.responder(400, {"error": "json"})
+        llave = app_canjear(str(d.get("codigo") or ""), str(d.get("nombre") or ""))
+        return h.responder(200, {"llave": llave}) if llave else h.responder(403, {"error": "Este código ya no sirve: pídele otro a Rubén"})
+    disp = app_dispositivo((h.headers.get("Authorization") or "").replace("Bearer ", "", 1).strip())
+    if not disp:
+        return h.responder(401, {"error": "emparejar"})
+    c = cargar()
+    try:
+        d = json.loads(h.cuerpo(64 << 10) or b"{}")
+    except ValueError:
+        return h.responder(400, {"error": "json"})
+    if u.path == "/app/api/mensaje":
+        texto = str(d.get("texto") or "").strip()[:8000]
+        if not texto:
+            return h.responder(400, {"error": "vacío"})
+        app_mensaje("tu", texto)
+        app_del_dueno(c, texto)
+        return h.responder(200, {"ok": True})
+    if u.path == "/app/api/mision":  # el dueño le da una misión a Rubén
+        que = re.sub(r"\s+", " ", str(d.get("que") or "")).strip()[:200]
+        if not que:
+            return h.responder(400, {"error": "vacía"})
+        nueva = {}
+
+        def poner(w):
+            n = max([int(re.sub(r"\D", "", y.get("id", "")) or 0) for y in w["misiones"]] + [0]) + 1
+            nueva.update(id="m%d" % n, para="ruben", que=que, para_que=str(d.get("para_que") or "")[:300], cumplida_si="",
+                         estado="abierta", creada=time.strftime("%Y-%m-%d %H:%M"), de="dueno")
+            w["misiones"].append(dict(nueva))
+        mundo_cambiar(c, poner, "Misión para Rubén: %s" % que[:60])
+        app_mensaje("tu", "Misión para ti: %s" % que)
+        app_del_dueno(c, "[El Taller] Desde la app, te dio una misión (%s): «%s». Es tuya: dile cómo la vas a cumplir y cuándo, "
+                         "en corto; si no está claro qué es estar cumplida, pregúntaselo. Ciérrala con >> CUMPLIDA y su prueba."
+                      % (nueva["id"], que))
+        return h.responder(200, {"mision": nueva})
+    if u.path == "/app/api/subir":
+        peso, nombre = int(d.get("peso") or 0), os.path.basename(str(d.get("nombre") or "archivo"))[:120]
+        if not 0 < peso <= APP_ARCHIVO_MAX:
+            return h.responder(400, {"error": "Ese archivo pesa más de %d GB" % (APP_ARCHIVO_MAX >> 30)})
+        os.makedirs(APP_SUBIDAS, mode=0o700, exist_ok=True)
+        if shutil.disk_usage(APP_SUBIDAS).free < peso + (2 << 30):
+            return h.responder(507, {"error": "Tu computador no tiene espacio para este archivo"})
+        sid = secrets.token_hex(8)
+        with open(os.path.join(APP_SUBIDAS, sid + ".json"), "w", encoding="utf-8") as f:
+            json.dump({"nombre": nombre, "peso": peso, "mime": str(d.get("mime") or "")[:100], "creada": time.time()}, f)
+        open(os.path.join(APP_SUBIDAS, sid + ".parte"), "wb").close()
+        return h.responder(200, {"id": sid, "pedazo": APP_PEDAZO})
+    m = re.match(r"^/app/api/subir/([0-9a-f]{16})/fin$", u.path)
+    if m:
+        try:
+            rel = app_terminar_subida(c, m.group(1), str(d.get("nota") or "").strip()[:4000], str(d.get("mision") or ""))
+        except (ValueError, OSError) as e:
+            return h.responder(409, {"error": str(e)})
+        return h.responder(200, {"ruta": rel})
+    h.responder(404, {"error": "no existe"})
+
+
+def app_put(h, u):
+    """Un pedazo de una subida: PUT /app/api/subir/<id>?desde=<bytes>. Si el teléfono se cortó, pregunta cuánto llegó y sigue."""
+    disp = app_dispositivo((h.headers.get("Authorization") or "").replace("Bearer ", "", 1).strip())
+    if not disp:
+        return h.responder(401, {"error": "emparejar"})
+    m = re.match(r"^/app/api/subir/([0-9a-f]{16})$", u.path)
+    meta = app_subida_meta(m.group(1)) if m else None
+    if not meta:
+        return h.responder(404, {"error": "no existe"})
+    p = os.path.join(APP_SUBIDAS, m.group(1) + ".parte")
+    n = int(h.headers.get("Content-Length") or 0)
+    desde = int(dict(urllib.parse.parse_qsl(u.query)).get("desde") or -1)
+    tiene = os.path.getsize(p)
+    if desde != tiene or n > APP_PEDAZO or tiene + n > meta["peso"]:
+        if n <= APP_PEDAZO:  # se lee y se bota: si no, el teléfono ve la conexión cortada en vez de «tengo hasta aquí»
+            while n > 0:
+                n -= len(h.rfile.read(min(1 << 20, n)) or b"x" * n)
+        else:
+            h.close_connection = True
+        return h.responder(409, {"recibido": tiene})
+    with open(p, "ab") as f:
+        falta = n
+        while falta > 0:
+            b = h.rfile.read(min(1 << 20, falta))
+            if not b:
+                break
+            f.write(b)
+            falta -= len(b)
+    return h.responder(200, {"recibido": os.path.getsize(p)})
 
 
 # ───────────────────────── servidores HTTP ─────────────────────────
@@ -4953,6 +5395,10 @@ class Panel(Base):
             return self.responder(200, html, "text/html; charset=utf-8")
         if self.path == "/api/estado" and self.clave_ok():
             return self.responder(200, estado())
+        if self.path == "/api/app" and self.clave_ok():  # el QR para emparejar un teléfono (un código nuevo cada vez)
+            c = cargar()
+            return self.responder(200, {"url": (c.get("direccion") or {}).get("url", ""), "enlace": app_enlace(c), "aviso": _direccion["aviso"],
+                                        "telefonos": [{k: x[k] for k in ("id", "nombre", "creado", "visto")} for x in app_leer()["dispositivos"]]})
         u = urllib.parse.urlparse(self.path)
         if re.match(r"^/img/[a-z0-9-]+\.webp$", u.path):  # las ilustraciones de Rubén (las misiones)
             p = os.path.join(AQUI, u.path.lstrip("/"))
@@ -5063,9 +5509,11 @@ class Panel(Base):
 
 
 class Webhook(Base):
-    """Lo único que ve internet (por el túnel): la verificación de Meta, los avisos firmados y /salud."""
+    """Lo único que ve internet (por el túnel): la verificación de Meta, los avisos firmados, /salud y la app (/app)."""
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
+        if u.path == "/app" or u.path.startswith("/app/"):
+            return app_get(self, u)
         q = dict(urllib.parse.parse_qsl(u.query))
         if u.path == "/salud":
             return self.responder(200, _cache.get("nonce", "ok") if q.get("n") == _cache.get("nonce") else "ok", "text/plain")
@@ -5079,8 +5527,17 @@ class Webhook(Base):
             return self.responder(403, "no", "text/plain")
         self.responder(404, "no", "text/plain")
 
+    do_HEAD = do_GET
+
+    def do_PUT(self):
+        u = urllib.parse.urlparse(self.path)
+        return app_put(self, u) if u.path.startswith("/app/") else self.responder(404, "no", "text/plain")
+
     def do_POST(self):
-        if urllib.parse.urlparse(self.path).path != "/meta":
+        u = urllib.parse.urlparse(self.path)
+        if u.path.startswith("/app/"):
+            return app_post(self, u)
+        if u.path != "/meta":
             return self.responder(404, "no", "text/plain")
         try:
             raw = self.cuerpo()

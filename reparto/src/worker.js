@@ -562,12 +562,93 @@ async function ruben(request, env, url) {
   return json({ error: "no existe" }, 404);
 }
 
+// ───────── Las direcciones: <nombre>.turuben.cl → el computador de cada dueño (2026-12-09) ─────────
+// La app de Rubén en el teléfono habla directo con SU computador (el nodo): un túnel de Cloudflare por computador, creado
+// aquí con la cuenta de El Taller (Anky), que solo deja pasar /app (lo demás: 404). Lo de adentro (su mundo, sus videos)
+// nunca pasa por aquí. El computador guarda su clave; con ella cambia el puerto o vuelve a pedir el token del túnel.
+//   POST /direccion {nombre, puerto}                 una nueva → {nombre, url, token, clave}
+//   POST /direccion {actual, clave, puerto}          la que ya tiene → {nombre, url, token}
+// Secreto: CF_API_TOKEN (cuenta: Cloudflare Tunnel Edit; zona turuben.cl: DNS Edit). Vars: CF_ACCOUNT_ID, CF_ZONE_ID.
+const DIRECCION_RESERVADOS = new Set(["www", "staging", "reparto", "api", "app", "mail", "correo", "admin", "ruben", "taller",
+  "eltaller", "pin", "conectar", "ayuda", "soporte", "status", "cdn", "static", "ns1", "ns2", "instalar", "install"]);
+const DIRECCION_RESERVA = 10 * 60 * 1000;  // una que quedó a medio crear se libera a los 10 minutos
+
+async function cf(env, metodo, ruta, cuerpo) {
+  const r = await fetch("https://api.cloudflare.com/client/v4" + ruta, {
+    method: metodo, headers: { authorization: "Bearer " + env.CF_API_TOKEN, "content-type": "application/json" },
+    body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!j.success) throw new Error((j.errors && j.errors[0] && j.errors[0].message) || "Cloudflare respondió " + r.status);
+  return j.result;
+}
+
+async function direccionPuerto(env, tunel, nombre, puerto) {
+  const dom = env.DIRECCION_DOMINIO || "turuben.cl";
+  await cf(env, "PUT", `/accounts/${env.CF_ACCOUNT_ID}/cfd_tunnel/${tunel}/configurations`, { config: { ingress: [
+    { hostname: `${nombre}.${dom}`, path: "^/app(/.*)?$", service: `http://localhost:${puerto}` },
+    { service: "http_status:404" },
+  ] } });
+}
+
+async function direccion(request, env) {
+  if (request.method !== "POST") return json({ error: "no existe" }, 404);
+  if (!env.CF_API_TOKEN || !env.CF_ACCOUNT_ID || !env.CF_ZONE_ID) return json({ error: "Las direcciones todavía no están encendidas en El Taller" }, 503);
+  const d = await request.json().catch(() => ({}));
+  const puerto = Number(d.puerto), dom = env.DIRECCION_DOMINIO || "turuben.cl", acc = env.CF_ACCOUNT_ID;
+  if (!Number.isInteger(puerto) || puerto < 1024 || puerto > 65535) return json({ error: "puerto" }, 400);
+  try {
+    if (d.actual) {  // la que ya tiene: con su clave, se queda con ella (y su puerto al día)
+      const n = String(d.actual);
+      const t = /^[a-z0-9-]{1,48}$/.test(n) ? await cajaPedir(env, "direccion:" + n, "/leer") : {};
+      if (!t.clave_h || !(await igual(await sha256hex(String(d.clave || "")), t.clave_h))) return json({ error: "clave" }, 401);
+      if (t.puerto !== puerto) {
+        await direccionPuerto(env, t.tunel, n, puerto);
+        await cajaPedir(env, "direccion:" + n, "/guardar", { puerto });
+      }
+      return json({ nombre: n, url: `https://${n}.${dom}`, token: await cf(env, "GET", `/accounts/${acc}/cfd_tunnel/${t.tunel}/token`) });
+    }
+    const ip = request.headers.get("cf-connecting-ip") || "sin-ip", hora = Math.floor(Date.now() / 3600e3);
+    const tope = await cajaPedir(env, "direccion-ip:" + ip, "/leer");
+    const veces = tope.hora === hora ? (tope.n || 0) + 1 : 1;
+    if (veces > Number(env.DIRECCION_HORA || 5)) return json({ error: "Demasiadas direcciones desde aquí en una hora. Prueba más tarde." }, 429);
+    await cajaPedir(env, "direccion-ip:" + ip, "/guardar", { hora, n: veces });
+    const base = String(d.nombre || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "ruben";
+    let nombre = "";
+    for (let i = 1; i <= 50 && !nombre; i++) {
+      const n = i === 1 ? base : `${base}-${i}`;
+      if (DIRECCION_RESERVADOS.has(n)) continue;
+      const t = await cajaPedir(env, "direccion:" + n, "/leer");
+      if (!t.tunel && !(t.reservando > Date.now() - DIRECCION_RESERVA)) nombre = n;
+    }
+    if (!nombre) return json({ error: "No encontré un nombre libre" }, 409);
+    await cajaPedir(env, "direccion:" + nombre, "/guardar", { reservando: Date.now() });
+    try {
+      const tunel = await cf(env, "POST", `/accounts/${acc}/cfd_tunnel`, { name: `ruben-${nombre}`, config_src: "cloudflare" });
+      await direccionPuerto(env, tunel.id, nombre, puerto);
+      await cf(env, "POST", `/zones/${env.CF_ZONE_ID}/dns_records`, { type: "CNAME", name: `${nombre}.${dom}`,
+        content: `${tunel.id}.cfargotunnel.com`, proxied: true, comment: "Rubén: la app de un dueño" });
+      const clave = azar(32);
+      await cajaPedir(env, "direccion:" + nombre, "/guardar", { tunel: tunel.id, puerto, clave_h: await sha256hex(clave), creada: Date.now(), reservando: 0 });
+      return json({ nombre, url: `https://${nombre}.${dom}`, token: await cf(env, "GET", `/accounts/${acc}/cfd_tunnel/${tunel.id}/token`), clave });
+    } catch (e) {
+      await cajaPedir(env, "direccion:" + nombre, "/guardar", { reservando: 0 });
+      throw e;
+    }
+  } catch (e) {
+    console.log("direccion", e && e.message);
+    return json({ error: "No pude crear la dirección: " + (e && e.message) }, 502);
+  }
+}
+
 export default class Reparto extends WorkerEntrypoint {
   async fetch(request) {
     const env = this.env, ctx = this.ctx, url = new URL(request.url), p = url.pathname;
     if (p === "/telegram") return telegram(request, env, ctx);
     if (p === "/relay") return relay(request, env, url, ctx);
     if (p.startsWith("/ruben/")) return ruben(request, env, url);
+    if (p === "/direccion") return direccion(request, env);
     if (p === "/conectar" || p.startsWith("/conectar/")) return conectar(request, env, url);
     if (p === "/pin" || p.startsWith("/pin/")) return env.ASSETS.fetch(new Request(url.origin + "/pin/", request));
     if (p === "/") return Response.redirect("https://turuben.cl/", 302);

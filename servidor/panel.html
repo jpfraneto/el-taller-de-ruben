@@ -467,6 +467,11 @@
   .h-habla { display: grid; justify-items: center; gap: 8px; text-align: center; max-width: 170px; }
   .h-habla .qr { width: 118px; height: 118px; padding: 6px; border-radius: 12px; transform: rotate(2deg); box-shadow: 0 10px 26px rgba(70,45,10,.16); }
   .h-habla small { color: var(--dim); font-size: 12.5px; line-height: 1.4; }
+  .h-app { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+  .h-app .qr { width: 150px; height: 150px; padding: 8px; border-radius: 14px; background: #fff; flex: none; }
+  .h-app p { margin: 0 0 6px; } .h-app small { color: var(--dim); display: block; line-height: 1.45; }
+  .h-app ul { list-style: none; padding: 0; margin: 8px 0 0; font-size: 13.5px; } .h-app li { margin: 4px 0; }
+  .h-app li button { margin-left: 6px; }
   .h-habla a { color: var(--ink); font-weight: 600; font-size: 13.5px; overflow-wrap: anywhere; }
   .h-sec { display: grid; gap: 14px; min-width: 0; }
   .h-sec > h2 { margin: 0; font: 400 34px/1 var(--hand); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
@@ -567,6 +572,7 @@
     <div class="h-habla" id="h-habla"></div>
   </header>
   <section class="h-sec"><h2>Te está esperando</h2><div id="h-espera"></div></section>
+  <section class="h-sec"><h2>Rubén en tu teléfono <small>tus misiones, el chat y videos del tamaño que sean</small></h2><div id="h-app"></div></section>
   <section class="h-sec"><h2>Lo que hizo <small>lo que te mandó, para que no se pierda en el chat</small></h2><div id="h-hizo"></div></section>
   <section class="h-sec"><h2>Lo que viene <small>pídeselo por Telegram, cuando quieras</small></h2><div class="vienen" id="h-viene"></div></section>
   <footer class="h-pie"><span id="h-ver">El Taller</span><span><button type="button" id="h-cerebro"></button> · <button type="button" id="h-avanzado">Avanzado</button></span></footer>
@@ -740,6 +746,27 @@
   function clp(n) { return n ? "$" + Number(n).toLocaleString("es-CL") : "Gratis"; }
   function hora(f) { return (f || "").slice(11, 16); }
   function waLink(n, t) { return "https://wa.me/" + String(n || "").replace(/\D/g, "") + (t ? "?text=" + encodeURIComponent(t) : ""); }
+  // la app de Rubén en el teléfono: un QR con un código de una vez (se renueva cada 20 minutos o al emparejar uno)
+  var APP = { t: 0, j: null };
+  function pintarApp(otro) {
+    var caja = $("h-app"); if (!caja) return;
+    if (!otro && APP.j && Date.now() - APP.t < 20 * 60 * 1000) return;
+    APP.t = Date.now();
+    api("/api/app").then(function (j) {
+      APP.j = j; caja.textContent = "";
+      if (!j.enlace) { caja.append(el("p", { class: "h-vacio", text: "Preparando su dirección en internet… (" + (j.aviso || "un momento") + ")" })); return; }
+      var q = el("div", { class: "qr" }); qr(q, j.enlace);
+      var lista = el("ul", {}, j.telefonos.map(function (t) {
+        return el("li", {}, [document.createTextNode("📱 " + t.nombre + " · desde el " + t.creado.slice(0, 10)),
+          el("button", { class: "sutil", type: "button", text: "Quitar", onclick: function () { accion("/api/app/quitar", { id: t.id }, "Listo: ese teléfono ya no entra").then(function () { pintarApp(true); }); } })]);
+      }));
+      caja.append(el("div", { class: "h-app" }, [q, el("div", {}, [
+        el("p", { text: "Escanéalo con la cámara de tu teléfono y ábrelo." }),
+        el("small", { text: "En iPhone: Compartir → «Agregar a inicio», y abre Rubén desde ahí. El código sirve una vez, por 30 minutos. Vive en " + j.url }),
+        el("button", { class: "sutil", type: "button", text: "Otro código", onclick: function () { pintarApp(true); } }),
+        j.telefonos.length ? lista : null])]));
+    }).catch(function () {});
+  }
   function qr(cont, texto) { if (cont._t === texto) return; cont._t = texto; cont.innerHTML = ""; if (window.QRCode) new QRCode(cont, { text: texto, width: 320, height: 320, correctLevel: QRCode.CorrectLevel.M }); }
   var IC = {
     claude: '<svg viewBox="0 0 24 24" fill="#ffd23f"><path d="M12 2l2.2 6.8H21l-5.5 4 2.1 6.8L12 15.5l-5.6 4.1 2.1-6.8L3 8.8h6.8z"/></svg>',
@@ -1126,6 +1153,7 @@
     h.hidden = !si; $("volver-hoja").hidden = conMisiones();
     if (P) document.body.classList.toggle("con-puerta", si || conMisiones() || (!P.ia.lista_ok && !avanzado()));
     if (!si) return;
+    pintarApp();
     var H = P.hoja, T = P.telegram, M = P.misiones, nom = T.nombre || "Rubén";
     var f = JSON.stringify([H, T, M.actual, M.proximas, P.negocio.nombre, MOVIL]);
     if (h._f === f) return; h._f = f;

@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2c3592">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Rubén">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="/app/icono.png">
+<link rel="manifest" id="manifiesto" href="/app/manifest.json">
+<title>Rubén</title>
+<!-- La app de Rubén: la sirve el computador del dueño (su nodo) en <nombre>.turuben.cl/app. Habla solo con /app/api,
+     con la llave de este teléfono (localStorage). Misiones (las que le dio Rubén y las que le dio a Rubén), chat y subir
+     archivos de cualquier tamaño, de a pedazos y retomando si se corta. -->
+<style>
+  :root { --papel: #ece3cf; --papel2: #f6f0e2; --tinta: #2c3592; --texto: #2a2620; --suave: #6f6656; --linea: #d8ccb2;
+          --sobre: #fff; --ok: #2f7a4a; --aviso: #b5651d; --serif: ui-serif, Georgia, "Times New Roman", serif;
+          --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  @media (prefers-color-scheme: dark) {
+    :root { --papel: #1d1b17; --papel2: #282520; --tinta: #9aa6ff; --texto: #eee6d4; --suave: #a99f8c; --linea: #3b362e; --sobre: #12163a; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--papel); color: var(--texto); font: 16px/1.4 var(--sans); }
+  body { display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); }
+  header { padding: 14px 16px 10px; border-bottom: 1px solid var(--linea); }
+  header h1 { margin: 0; font: 700 22px var(--serif); color: var(--tinta); }
+  header .meta { margin-top: 4px; font-size: 14px; color: var(--suave); }
+  header .meta b { color: var(--texto); font-weight: 600; }
+  main { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; }
+  section { display: none; padding: 14px 16px 24px; }
+  section.activa { display: block; }
+  nav { display: flex; border-top: 1px solid var(--linea); background: var(--papel2); padding-bottom: env(safe-area-inset-bottom); }
+  nav button { flex: 1; border: 0; background: none; padding: 10px 0 12px; font: 600 13px var(--sans); color: var(--suave); }
+  nav button.activa { color: var(--tinta); }
+  nav button span { display: block; font-size: 20px; line-height: 1.2; }
+  h2 { font: 700 17px var(--serif); margin: 18px 0 8px; color: var(--tinta); }
+  h2:first-child { margin-top: 4px; }
+  .tarjeta { background: var(--papel2); border: 1px solid var(--linea); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; }
+  .tarjeta .que { font-weight: 600; }
+  .tarjeta .por { font-size: 14px; color: var(--suave); margin-top: 4px; }
+  .tarjeta .estado { display: inline-block; font-size: 12px; font-weight: 700; margin-top: 8px; padding: 2px 8px; border-radius: 99px; background: var(--linea); }
+  .tarjeta .estado.cumplida { background: var(--ok); color: #fff; }
+  .vacio { color: var(--suave); font-size: 14px; padding: 6px 0 10px; }
+  button.boton, label.boton { display: inline-block; border: 0; border-radius: 12px; background: var(--tinta); color: var(--sobre); font: 600 15px var(--sans);
+                              padding: 11px 16px; cursor: pointer; }
+  button.boton.chico { padding: 7px 12px; font-size: 14px; margin-top: 10px; }
+  button.boton:disabled { opacity: .5; }
+  textarea, input[type=text] { width: 100%; border: 1px solid var(--linea); border-radius: 12px; background: var(--papel2); color: var(--texto);
+                               font: 16px var(--sans); padding: 10px 12px; resize: none; }
+  .fila { display: flex; gap: 8px; align-items: flex-end; margin-top: 8px; }
+  .fila textarea { flex: 1; }
+  details summary { color: var(--suave); font-size: 14px; cursor: pointer; margin: 6px 0; }
+  /* chat */
+  #chat { display: none; flex-direction: column; padding: 0; }
+  #chat.activa { display: flex; flex: 1; min-height: 0; }
+  #mensajes { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .m { max-width: 84%; padding: 9px 12px; border-radius: 16px; white-space: pre-wrap; word-wrap: break-word; }
+  .m.ruben { align-self: flex-start; background: var(--papel2); border: 1px solid var(--linea); border-bottom-left-radius: 4px; }
+  .m.tu { align-self: flex-end; background: var(--tinta); color: var(--sobre); border-bottom-right-radius: 4px; }
+  .m img, .m video { display: block; max-width: 100%; border-radius: 10px; margin-top: 4px; }
+  .m a { color: inherit; }
+  .m .hora { display: block; font-size: 11px; opacity: .6; margin-top: 3px; }
+  .escribiendo { align-self: flex-start; color: var(--suave); font-size: 14px; padding: 4px 2px; }
+  #componer { border-top: 1px solid var(--linea); padding: 8px 12px; background: var(--papel); }
+  #componer .fila { margin: 0; }
+  #componer label { font-size: 22px; padding: 6px 6px; cursor: pointer; }
+  /* subir */
+  .zona { display: block; text-align: center; border: 2px dashed var(--linea); border-radius: 16px; padding: 28px 16px; cursor: pointer; }
+  .zona b { display: block; font: 700 18px var(--serif); color: var(--tinta); margin-bottom: 4px; }
+  .zona span { color: var(--suave); font-size: 14px; }
+  .subida { margin-top: 10px; font-size: 14px; }
+  .barra { height: 6px; border-radius: 3px; background: var(--linea); overflow: hidden; margin-top: 4px; }
+  .barra i { display: block; height: 100%; width: 0; background: var(--tinta); transition: width .3s; }
+  .subida.lista .barra i { background: var(--ok); }
+  .subida.error { color: var(--aviso); }
+  /* emparejar */
+  #puerta { padding: 32px 22px; text-align: center; }
+  #puerta img { width: 120px; height: 120px; border-radius: 28px; }
+  #puerta h1 { font: 700 26px var(--serif); color: var(--tinta); margin: 16px 0 8px; }
+  #puerta p { color: var(--suave); }
+  #puerta .pasos { text-align: left; background: var(--papel2); border: 1px solid var(--linea); border-radius: 14px; padding: 12px 16px; margin: 16px 0; }
+  .oculto { display: none !important; }
+</style>
+</head>
+<body>
+<div id="puerta" class="oculto">
+  <img src="/app/icono.png" alt="">
+  <h1>Tu Rubén</h1>
+  <p id="puerta-texto">Cargando…</p>
+  <div id="puerta-ios" class="pasos oculto">
+    <b>Para tenerlo como app en tu iPhone:</b>
+    <ol>
+      <li>Toca <b>Compartir</b> (el cuadrado con la flecha, abajo).</li>
+      <li>Elige <b>«Agregar a inicio»</b>.</li>
+      <li>Abre <b>Rubén</b> desde tu pantalla de inicio.</li>
+    </ol>
+  </div>
+  <button id="puerta-aqui" class="boton oculto">Seguir aquí, sin instalar</button>
+</div>
+
+<div id="app" class="oculto" style="display:flex;flex-direction:column;flex:1;min-height:0">
+  <header>
+    <h1 id="titulo">Rubén</h1>
+    <div class="meta" id="meta"></div>
+  </header>
+  <main>
+    <section id="misiones" class="activa">
+      <h2>Las que te dio Rubén</h2>
+      <div id="m-tuyas"></div>
+      <h2>Lo que está haciendo Rubén</h2>
+      <div id="m-ruben"></div>
+      <h2>Dale una misión a Rubén</h2>
+      <div class="fila">
+        <textarea id="nueva-mision" rows="2" placeholder="Por ejemplo: un reel con los videos de hoy"></textarea>
+        <button class="boton" id="dar-mision">Dar</button>
+      </div>
+      <details id="m-hechas-box" class="oculto"><summary id="m-hechas-titulo">Cumplidas</summary><div id="m-hechas"></div></details>
+    </section>
+    <section id="chat">
+      <div id="mensajes"></div>
+      <div id="componer">
+        <div class="fila">
+          <label title="Adjuntar">📎<input type="file" id="adjuntar" multiple hidden></label>
+          <textarea id="texto" rows="1" placeholder="Escríbele a Rubén"></textarea>
+          <button class="boton" id="enviar">Enviar</button>
+        </div>
+      </div>
+    </section>
+    <section id="subir">
+      <label class="zona">
+        <b>Mándale videos, fotos y audios</b>
+        <span>Del tamaño que sean: van directo a tu computador.<br>Deja la app abierta mientras suben.</span>
+        <input type="file" id="archivos" multiple hidden>
+      </label>
+      <textarea id="nota" rows="2" style="margin-top:12px" placeholder="¿Qué es? (opcional) Por ejemplo: avance de hoy en Bruma"></textarea>
+      <div id="subidas"></div>
+    </section>
+  </main>
+  <nav>
+    <button data-tab="misiones" class="activa"><span>🗺️</span>Misiones</button>
+    <button data-tab="chat"><span>💬</span>Chat</button>
+    <button data-tab="subir"><span>⬆️</span>Subir</button>
+  </nav>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const guardar = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} };
+  const sacar = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  let llave = sacar("ruben-llave"), estado = null, desde = 0, esperando = false, pedazo = 16 << 20;
+
+  async function api(ruta, opciones = {}) {
+    const r = await fetch("/app/api/" + ruta, Object.assign({}, opciones, {
+      headers: Object.assign({ authorization: "Bearer " + llave }, opciones.json ? { "content-type": "application/json" } : {}, opciones.headers || {}),
+      body: opciones.json ? JSON.stringify(opciones.json) : opciones.body,
+    }));
+    if (r.status === 401) { guardar("ruben-llave", null); llave = null; mostrarPuerta(""); throw new Error("emparejar"); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(j.error || ("error " + r.status)); e.datos = j; e.status = r.status; throw e; }
+    return j;
+  }
+
+  // ───── emparejar ─────
+  const codigoUrl = () => (new URLSearchParams(location.hash.slice(1)).get("e")) || (new URLSearchParams(location.search).get("e")) || "";
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const instalada = window.navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+  const nombreTelefono = () => (/iphone/i.test(navigator.userAgent) ? "iPhone" : /ipad/i.test(navigator.userAgent) ? "iPad" :
+    /android/i.test(navigator.userAgent) ? "Android" : "Navegador");
+
+  async function canjear(codigo) {
+    $("puerta-texto").textContent = "Conectando con tu computador…";
+    try {
+      const r = await fetch("/app/api/emparejar", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ codigo, nombre: nombreTelefono() }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.llave) throw new Error(j.error || "No pude conectar");
+      llave = j.llave; guardar("ruben-llave", llave);
+      history.replaceState(null, "", "/app/");
+      arrancar();
+    } catch (e) {
+      mostrarPuerta(e.message + ". Pídele a Rubén un link nuevo (escríbele «quiero la app»).");
+    }
+  }
+
+  function mostrarPuerta(texto) {
+    $("app").classList.add("oculto"); $("puerta").classList.remove("oculto");
+    $("puerta-texto").textContent = texto || "Para entrar, pídele a Rubén el link de tu app (escríbele «quiero la app») o escanea el QR del panel en tu computador.";
+  }
+
+  function emparejar() {
+    const codigo = codigoUrl();
+    if (!codigo) return mostrarPuerta("");
+    if (ios && !instalada) {  // en iPhone, la app instalada no ve lo de Safari: el código viaja en el manifiesto y se usa allá
+      $("manifiesto").href = "/app/manifest.json?e=" + encodeURIComponent(codigo);
+      mostrarPuerta("Este link conecta tu teléfono con Rubén, que vive en tu computador.");
+      $("puerta-ios").classList.remove("oculto");
+      $("puerta-aqui").classList.remove("oculto");
+      $("puerta-aqui").onclick = () => canjear(codigo);
+      return;
+    }
+    canjear(codigo);
+  }
+
+  // ───── la app ─────
+  async function arrancar() {
+    $("puerta").classList.add("oculto"); $("app").classList.remove("oculto");
+    try { estado = await api("estado"); } catch (e) { return; }
+    pedazo = estado.pedazo || pedazo;
+    pintarEstado();
+    escuchar();
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/app/sw.js", { scope: "/app/" }).catch(() => {});
+  }
+
+  function pintarEstado() {
+    $("titulo").textContent = (estado.ruben || "Rubén") + (estado.negocio ? " · " + estado.negocio : "");
+    $("meta").innerHTML = estado.meta && estado.meta.texto
+      ? "La meta: <b></b>" + (estado.meta.medida ? " · <span></span>" : "") : "Todavía no hay una meta: cuéntasela a Rubén.";
+    if (estado.meta && estado.meta.texto) {
+      $("meta").querySelector("b").textContent = estado.meta.texto;
+      const s = $("meta").querySelector("span"); if (s) s.textContent = estado.meta.medida;
+    }
+    const ms = estado.misiones || [];
+    const abiertas = ms.filter((m) => m.estado === "abierta"), hechas = ms.filter((m) => m.estado === "cumplida").reverse();
+    pintarLista($("m-tuyas"), abiertas.filter((m) => m.para === "dueno"), "Por ahora ninguna. Rubén te propone la próxima en el chat.", true);
+    pintarLista($("m-ruben"), abiertas.filter((m) => m.para !== "dueno"), "Nada en curso.", false);
+    $("m-hechas-box").classList.toggle("oculto", !hechas.length);
+    $("m-hechas-titulo").textContent = "Cumplidas (" + hechas.length + ")";
+    pintarLista($("m-hechas"), hechas, "", false);
+  }
+
+  function pintarLista(cont, lista, vacio, tuyas) {
+    cont.innerHTML = "";
+    if (!lista.length && vacio) { const d = document.createElement("div"); d.className = "vacio"; d.textContent = vacio; cont.appendChild(d); return; }
+    for (const m of lista) {
+      const t = document.createElement("div"); t.className = "tarjeta";
+      const q = document.createElement("div"); q.className = "que"; q.textContent = m.que; t.appendChild(q);
+      const por = [m.para_que, m.cumplida_si ? "Cumplida cuando: " + m.cumplida_si : "", m.de === "dueno" && m.para !== "dueno" ? "Se la diste tú" : ""].filter(Boolean);
+      if (por.length) { const p = document.createElement("div"); p.className = "por"; p.textContent = por.join(" · "); t.appendChild(p); }
+      const e = document.createElement("span"); e.className = "estado " + m.estado;
+      e.textContent = m.estado === "cumplida" ? "Cumplida" + (m.cerrada ? " · " + m.cerrada.slice(0, 10) : "") : "Abierta";
+      t.appendChild(e);
+      if (tuyas && m.estado === "abierta") {
+        const b = document.createElement("button"); b.className = "boton chico"; b.textContent = "La hice: mandar la prueba";
+        b.onclick = () => { const i = document.createElement("input"); i.type = "file"; i.onchange = () => i.files[0] && subirTodo([i.files[0]], "", m.id); i.click(); };
+        t.appendChild(b);
+      }
+      cont.appendChild(t);
+    }
+  }
+
+  $("dar-mision").onclick = async () => {
+    const que = $("nueva-mision").value.trim(); if (!que) return;
+    $("dar-mision").disabled = true;
+    try { await api("mision", { method: "POST", json: { que } }); $("nueva-mision").value = ""; estado = await api("estado"); pintarEstado(); }
+    catch (e) { alertar(e.message); }
+    $("dar-mision").disabled = false;
+  };
+
+  // ───── chat ─────
+  const hora = (t) => new Date(t * 1000).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" });
+  let pensando = null;
+  function pintarMensaje(m) {
+    if (!m.texto && !m.archivo) return;
+    const d = document.createElement("div"); d.className = "m " + (m.de === "tu" ? "tu" : "ruben");
+    if (m.texto) d.appendChild(document.createTextNode(m.texto));
+    if (m.archivo) {
+      const a = m.archivo, mime = a.mime || "";
+      let el;
+      if (mime.startsWith("image/")) { el = document.createElement("img"); el.src = a.url; el.loading = "lazy"; }
+      else if (mime.startsWith("video/")) { el = document.createElement("video"); el.src = a.url; el.controls = true; el.playsInline = true; el.preload = "metadata"; }
+      else if (mime.startsWith("audio/")) { el = document.createElement("audio"); el.src = a.url; el.controls = true; }
+      else { el = document.createElement("a"); el.href = a.url; el.textContent = "📄 " + a.nombre; el.target = "_blank"; }
+      d.appendChild(el);
+    }
+    const h = document.createElement("span"); h.className = "hora"; h.textContent = hora(m.t); d.appendChild(h);
+    const caja = $("mensajes"), abajo = caja.scrollHeight - caja.scrollTop - caja.clientHeight < 80;
+    caja.insertBefore(d, pensando && pensando.parentNode ? pensando : null);
+    if (abajo || m.de === "tu") caja.scrollTop = caja.scrollHeight;
+  }
+  function mostrarPensando(si) {
+    if (si && !pensando) { pensando = document.createElement("div"); pensando.className = "escribiendo"; pensando.textContent = "Rubén está en eso…"; $("mensajes").appendChild(pensando); $("mensajes").scrollTop = 1e9; }
+    if (!si && pensando) { pensando.remove(); pensando = null; }
+  }
+
+  async function escuchar() {
+    if (esperando) return; esperando = true;
+    while (llave) {
+      try {
+        const j = await api("mensajes?desde=" + desde + (desde ? "&esperar=1" : ""));
+        for (const m of j.mensajes) { desde = Math.max(desde, m.t); pintarMensaje(m); if (m.de === "ruben") { mostrarPensando(false); refrescarEstado(); } }
+        if (document.hidden) await new Promise((r) => setTimeout(r, 3000));
+      } catch (e) {
+        if (e.message === "emparejar") break;
+        await new Promise((r) => setTimeout(r, 5000));
+      }
+    }
+    esperando = false;
+  }
+  let refrescando = null;
+  function refrescarEstado() { clearTimeout(refrescando); refrescando = setTimeout(async () => { try { estado = await api("estado"); pintarEstado(); } catch (e) {} }, 1500); }
+
+  async function mandarTexto() {
+    const texto = $("texto").value.trim(); if (!texto) return;
+    $("texto").value = ""; $("texto").rows = 1;
+    try { await api("mensaje", { method: "POST", json: { texto } }); mostrarPensando(true); }
+    catch (e) { $("texto").value = texto; alertar(e.message); }
+  }
+  $("enviar").onclick = mandarTexto;
+  $("texto").addEventListener("input", () => { $("texto").rows = Math.min(5, $("texto").value.split("\n").length); });
+  $("adjuntar").onchange = () => { subirTodo([...$("adjuntar").files], "", ""); $("adjuntar").value = ""; };
+
+  // ───── subir: de a pedazos; si se corta, pregunta cuánto llegó y sigue ─────
+  $("archivos").onchange = () => { subirTodo([...$("archivos").files], $("nota").value.trim(), ""); $("archivos").value = ""; $("nota").value = ""; };
+  let cola = Promise.resolve();
+  function subirTodo(archivos, nota, mision) {
+    for (const f of archivos) {
+      const fila = document.createElement("div"); fila.className = "subida";
+      const nombre = document.createElement("div"); nombre.textContent = f.name + " · " + megas(f.size); fila.appendChild(nombre);
+      const barra = document.createElement("div"); barra.className = "barra"; barra.appendChild(document.createElement("i")); fila.appendChild(barra);
+      $("subidas").prepend(fila);
+      cola = cola.then(() => subirUno(f, nota, mision, fila));
+    }
+  }
+  const megas = (n) => n >= 1 << 30 ? (n / (1 << 30)).toFixed(1) + " GB" : Math.max(1, Math.round(n / (1 << 20))) + " MB";
+  async function subirUno(f, nota, mision, fila) {
+    const i = fila.querySelector("i");
+    try {
+      const { id } = await api("subir", { method: "POST", json: { nombre: f.name, peso: f.size, mime: f.type } });
+      let enviado = 0, fallas = 0;
+      while (enviado < f.size) {
+        try {
+          const trozo = f.slice(enviado, Math.min(f.size, enviado + pedazo));
+          const j = await api("subir/" + id + "?desde=" + enviado, { method: "PUT", body: trozo, headers: { "content-type": "application/octet-stream" } });
+          enviado = j.recibido; fallas = 0;
+        } catch (e) {
+          if (e.message === "emparejar" || ++fallas > 30) throw e;
+          await new Promise((r) => setTimeout(r, Math.min(30000, 1000 * fallas * fallas)));
+          try { enviado = (await api("subir/" + id)).recibido; } catch (e2) {}
+        }
+        i.style.width = (100 * enviado / f.size).toFixed(1) + "%";
+      }
+      await api("subir/" + id + "/fin", { method: "POST", json: { nota, mision } });
+      fila.classList.add("lista"); fila.firstChild.textContent = "✓ " + f.name + " · le llegó a Rubén";
+      mostrarPensando(true);
+    } catch (e) {
+      fila.classList.add("error"); fila.firstChild.textContent = "No pude subir " + f.name + ": " + e.message;
+    }
+  }
+
+  function alertar(t) {
+    const d = document.createElement("div"); d.className = "m ruben"; d.textContent = t; $("mensajes").appendChild(d);
+  }
+
+  for (const b of document.querySelectorAll("nav button")) {
+    b.onclick = () => {
+      for (const x of document.querySelectorAll("nav button")) x.classList.toggle("activa", x === b);
+      for (const s of document.querySelectorAll("main section")) s.classList.toggle("activa", s.id === b.dataset.tab);
+      if (b.dataset.tab === "chat") $("mensajes").scrollTop = 1e9;
+    };
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && llave) refrescarEstado(); });
+
+  if (codigoUrl() && !llave) emparejar(); else if (llave) arrancar(); else mostrarPuerta("");
+})();
+</script>
+</body>
+</html>

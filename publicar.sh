@@ -32,7 +32,7 @@ main() {
 
   # El servidor: su plantilla + la memoria negocio/ de os/plantilla
   mkdir -p "$TMPD/s/servidor/plantilla"
-  cp "$os/servidor/taller.py" "$os/servidor/hilo.py" "$os/servidor/guardia.py" "$os/servidor/correo.py" "$os/servidor/navegador.py" "$os/servidor/telegram.py" "$os/servidor/panel.html" "$os/servidor/panel-avanzado.html" "$os/servidor/maestro.md" "$os/servidor/PLANO.md" "$os/servidor/atencion.md" "$os/servidor/instalar.sh" "$TMPD/s/servidor/"
+  cp "$os/servidor/taller.py" "$os/servidor/hilo.py" "$os/servidor/guardia.py" "$os/servidor/correo.py" "$os/servidor/navegador.py" "$os/servidor/telegram.py" "$os/servidor/panel.html" "$os/servidor/panel-avanzado.html" "$os/servidor/app.html" "$os/servidor/app-sw.js" "$os/servidor/maestro.md" "$os/servidor/PLANO.md" "$os/servidor/atencion.md" "$os/servidor/instalar.sh" "$TMPD/s/servidor/"
   mkdir -p "$TMPD/s/servidor/pasarela"; cp "$os/servidor/pasarela/index.js" "$TMPD/s/servidor/pasarela/"
   cp -R "$os/servidor/img" "$TMPD/s/servidor/"
   cp -R "$os/servidor/plantilla/." "$TMPD/s/servidor/plantilla/"; cp -R "$os/plantilla/negocio" "$os/plantilla/.claude" "$TMPD/s/servidor/plantilla/"
