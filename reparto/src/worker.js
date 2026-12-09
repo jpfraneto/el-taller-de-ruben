@@ -568,6 +568,7 @@ async function ruben(request, env, url) {
 // nunca pasa por aquí. El computador guarda su clave; con ella cambia el puerto o vuelve a pedir el token del túnel.
 //   POST /direccion {nombre, puerto}                 una nueva → {nombre, url, token, clave}
 //   POST /direccion {actual, clave, puerto}          la que ya tiene → {nombre, url, token}
+//   POST /direccion {borrar, clave}                  la suelta: túnel y nombre fuera
 // Secreto: CF_API_TOKEN (cuenta: Cloudflare Tunnel Edit; zona turuben.cl: DNS Edit). Vars: CF_ACCOUNT_ID, CF_ZONE_ID.
 const DIRECCION_RESERVADOS = new Set(["www", "staging", "reparto", "api", "app", "mail", "correo", "admin", "ruben", "taller",
   "eltaller", "pin", "conectar", "ayuda", "soporte", "status", "cdn", "static", "ns1", "ns2", "instalar", "install"]);
@@ -596,6 +597,22 @@ async function direccion(request, env) {
   if (!env.CF_API_TOKEN || !env.CF_ACCOUNT_ID || !env.CF_ZONE_ID) return json({ error: "Las direcciones todavía no están encendidas en El Taller" }, 503);
   const d = await request.json().catch(() => ({}));
   const puerto = Number(d.puerto), dom = env.DIRECCION_DOMINIO || "turuben.cl", acc = env.CF_ACCOUNT_ID;
+  if (d.borrar) {  // el dueño la suelta (con su clave): se van el túnel, el nombre y lo guardado
+    const n = String(d.borrar);
+    const t = /^[a-z0-9-]{1,48}$/.test(n) ? await cajaPedir(env, "direccion:" + n, "/leer") : {};
+    if (!t.clave_h || !(await igual(await sha256hex(String(d.clave || "")), t.clave_h))) return json({ error: "clave" }, 401);
+    try {
+      for (const r of await cf(env, "GET", `/zones/${env.CF_ZONE_ID}/dns_records?name=${n}.${dom}`))
+        await cf(env, "DELETE", `/zones/${env.CF_ZONE_ID}/dns_records/${r.id}`);
+      await cf(env, "DELETE", `/accounts/${acc}/cfd_tunnel/${t.tunel}/connections`).catch(() => {});
+      await cf(env, "DELETE", `/accounts/${acc}/cfd_tunnel/${t.tunel}`);
+      await cajaPedir(env, "direccion:" + n, "/borrar");
+      return json({ ok: true });
+    } catch (e) {
+      console.log("direccion borrar", e && e.message);
+      return json({ error: "No pude borrar la dirección: " + (e && e.message) }, 502);
+    }
+  }
   if (!Number.isInteger(puerto) || puerto < 1024 || puerto > 65535) return json({ error: "puerto" }, 400);
   try {
     if (d.actual) {  // la que ya tiene: con su clave, se queda con ella (y su puerto al día)
@@ -624,15 +641,17 @@ async function direccion(request, env) {
     }
     if (!nombre) return json({ error: "No encontré un nombre libre" }, 409);
     await cajaPedir(env, "direccion:" + nombre, "/guardar", { reservando: Date.now() });
+    let tunel = null;
     try {
-      const tunel = await cf(env, "POST", `/accounts/${acc}/cfd_tunnel`, { name: `ruben-${nombre}`, config_src: "cloudflare" });
+      tunel = await cf(env, "POST", `/accounts/${acc}/cfd_tunnel`, { name: `ruben-${nombre}`, config_src: "cloudflare" });
       await direccionPuerto(env, tunel.id, nombre, puerto);
       await cf(env, "POST", `/zones/${env.CF_ZONE_ID}/dns_records`, { type: "CNAME", name: `${nombre}.${dom}`,
         content: `${tunel.id}.cfargotunnel.com`, proxied: true, comment: "Rubén: la app de un dueño" });
       const clave = azar(32);
       await cajaPedir(env, "direccion:" + nombre, "/guardar", { tunel: tunel.id, puerto, clave_h: await sha256hex(clave), creada: Date.now(), reservando: 0 });
       return json({ nombre, url: `https://${nombre}.${dom}`, token: await cf(env, "GET", `/accounts/${acc}/cfd_tunnel/${tunel.id}/token`), clave });
-    } catch (e) {
+    } catch (e) {  // a medio crear: no dejar túneles huérfanos en la cuenta
+      if (tunel) await cf(env, "DELETE", `/accounts/${acc}/cfd_tunnel/${tunel.id}`).catch(() => {});
       await cajaPedir(env, "direccion:" + nombre, "/guardar", { reservando: 0 });
       throw e;
     }
