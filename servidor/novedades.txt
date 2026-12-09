@@ -1,3 +1,4 @@
+Por Telegram, Rubén te manda videos de más de 40 MB: hasta 50 MB, y hasta 2 GB si tu computador tiene su propio servidor de Telegram.
 Rubén ya no olvida lo que le corriges: lo anota al tiro, te lo muestra, y antes de mandarte un video, una foto o un texto lo revisa contra todo lo que ya decidieron. Y empieza tu mundo: la meta de tu negocio y las misiones para llegar, cada una cumplida con su prueba.
 Si le pides a Rubén «publícalo», lo publica de una, sin volver a preguntarte. Y nunca te pregunta por cuentas ni cosas técnicas.
 Si tu bot hecho a mano guarda su clave en el Llavero del Mac (o en una carpeta con espacios, como «Application Support»), la línea de instalación ahora también lo encuentra y lo vuelve tu Rubén, con la carpeta en la que trabajaba.

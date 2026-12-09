@@ -46,7 +46,7 @@ try:  # el bot propio del dueño (0.15). Mismo cuidado que hilo.py: un copiador 
 except ImportError:
     telegram = None
 
-VERSION = "0.16.0"
+VERSION = "0.16.1"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -565,9 +565,10 @@ WA_MIME = {".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jpeg
 WA_TEXTO = {".txt", ".md", ".csv", ".json", ".html", ".htm", ".css", ".js", ".py", ".svg", ".xml", ".yml", ".yaml", ".jsonc"}
 
 
-def archivo_para_dueno(c, ruta):
+def archivo_para_dueno(c, ruta, tope=ARCHIVO_MAX):
     """(ruta real, mime) de un archivo que Ruben le quiere mandar al dueño, o ValueError con el porqué. Solo de lo que
-    Ruben puede leer (el negocio, los proyectos, el sistema), nunca un secreto, y que WhatsApp lo acepte."""
+    Ruben puede leer (el negocio, los proyectos, el sistema), nunca un secreto, y que WhatsApp lo acepte. tope: lo que
+    aguanta el canal (0: lo dice el canal; Telegram tiene el suyo, 50 MB o 2 GB con su servidor propio)."""
     ruta = os.path.expanduser(ruta.strip().strip("`'\"«»"))
     ruta = os.path.realpath(ruta if os.path.isabs(ruta) else os.path.join(carpeta(c), ruta))
     dentro = lambda d: ruta == d or ruta.startswith(d.rstrip(os.sep) + os.sep)  # noqa: E731
@@ -576,8 +577,8 @@ def archivo_para_dueno(c, ruta):
         raise ValueError("ese archivo no está entre lo que puedo mandar")
     if not os.path.isfile(ruta):
         raise ValueError("no lo encontré")
-    if os.path.getsize(ruta) > ARCHIVO_MAX:
-        raise ValueError("pesa más de %d MB" % (ARCHIVO_MAX >> 20))
+    if tope and os.path.getsize(ruta) > tope:
+        raise ValueError("pesa más de %d MB" % (tope >> 20))
     ext = os.path.splitext(ruta)[1].lower()
     mime = WA_MIME.get(ext) or ("text/plain" if ext in WA_TEXTO else "")
     if not mime:
@@ -616,8 +617,9 @@ def wa_archivo(c, a, ruta):
 
 
 def tg_archivo(c, a, ruta):
-    """Un archivo del negocio al dueño por su bot (los mismos límites que por WhatsApp: solo lo que Ruben puede leer)."""
-    ruta, mime = archivo_para_dueno(c, ruta)
+    """Un archivo del negocio al dueño por su bot: solo lo que Ruben puede leer, y hasta lo que deja su Telegram (2026-12-09:
+    antes se cortaba en los 40 MB del reparto, aunque Iván tiene su servidor de Telegram de 2 GB)."""
+    ruta, mime = archivo_para_dueno(c, ruta, tope=0)
     telegram.mandar_archivo(c["telegram"]["token"], a, ruta, mime)
     return os.path.basename(ruta)
 
@@ -1925,7 +1927,7 @@ def revisar_antes(c, m, crudo):
     listas, partes = revision_listas(c), []
     for a in archivos:
         try:
-            ruta = archivo_para_dueno(c, a)[0]
+            ruta = archivo_para_dueno(c, a, tope=0)[0]
         except ValueError:
             continue  # (el envío le dice por qué no sale)
         tipos = [t for t, ext in TIPOS_ARCHIVO.items() if ruta.lower().endswith(ext)]
@@ -2678,7 +2680,7 @@ def atender(m):
                 else:
                     nombre = wa_archivo(cargar(), m["a"], ruta)
                 evento("Le mandé al dueño %s" % ruta)
-                anotar("entregas.jsonl", id=secrets.token_hex(5), ruta=archivo_para_dueno(cargar(), ruta)[0], nombre=nombre, canal=m["canal"])
+                anotar("entregas.jsonl", id=secrets.token_hex(5), ruta=archivo_para_dueno(cargar(), ruta, tope=0)[0], nombre=nombre, canal=m["canal"])
                 respuesta += "\n\n[archivo: %s]" % nombre
             except Exception as e:  # noqa: BLE001
                 evento("No pude mandarle %s: %s" % (ruta, e), "error")
