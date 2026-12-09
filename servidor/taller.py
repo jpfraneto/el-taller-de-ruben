@@ -15,6 +15,7 @@ Variables (pruebas): TALLER_HOME (carpeta del negocio va adentro, por defecto ~/
   TALLER_PANEL_PORT / TALLER_WEBHOOK_PORT · TALLER_GRAPH_BASE / TALLER_IG_BASE (Graph falso) · TALLER_CLAUDE
 """
 import base64
+import difflib
 import hashlib
 import hmac
 import itertools
@@ -45,7 +46,7 @@ try:  # el bot propio del dueño (0.15). Mismo cuidado que hilo.py: un copiador 
 except ImportError:
     telegram = None
 
-VERSION = "0.15.4"
+VERSION = "0.16.0"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -1559,6 +1560,7 @@ def pensar(c, mensaje, confirmado=False, abre=False, tramo=None):
                         "Parar lo decide él, nunca tú.\n") % (py_cmd(os.path.join(AQUI, "correo.py"), "leer", cor),
                                                               py_cmd(os.path.join(AQUI, "correo.py"), "decir", cor))
         maestro += oficio_y_hermanos(c)
+        maestro += mundo_sistema(c)
         try:  # un Rubén adoptado: lo que su bot de antes sabía (lo de El Taller manda donde no coincidan)
             with open(os.path.join(PRIV, "antes.md"), encoding="utf-8") as f:
                 maestro += ("\n## Lo que ya sabías (las instrucciones de tu bot de antes, en este mismo negocio)\nAntes de El Taller, "
@@ -1679,6 +1681,330 @@ def memoria_commit(d, motivo, archivo="negocio/memoria.md"):
         subprocess.run(GIT + cmd, cwd=d, capture_output=True)
 
 
+# ───────── El mundo: la meta, las misiones y la revisión ─────────
+# 2026-12-07: Pato le falló a Iván unas 15 veces en un día con cosas que «tenía anotadas» («fábrica, no galpón», portadas
+# verticales, el video que el teléfono no abre). Estaban en una lista de 80 líneas ordenada por fecha, que entraba una sola
+# vez al empezar el tramo. Ahora lo decidido sobre cómo se hace un trabajo es lo que se revisa antes de entregarlo
+# (revision/<tipo>.md): va en el sistema de cada turno y, antes de mandar un archivo, Rubén hace una pasada contra eso.
+# Y lo que el dueño busca con su negocio queda como estado (mundo.json): la meta, las misiones (lo que Rubén le propone,
+# o lo que hace él) y lo cumplido, siempre con su prueba. De ahí se dibuja su mundo (JP, 2026-12-09: «a la GTA VI, en tu
+# vida, para tu negocio»).
+MISION = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?MISI[OÓ]N\s*:\s*(.+?)[*_`\s]*$", re.M)
+CUMPLIDA = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?CUMPLIDA\s*:\s*(.+?)[*_`\s]*$", re.M)
+META = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?META\s*:\s*(.+?)[*_`\s]*$", re.M)
+REVISAR = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?REVISAR\s*:\s*(.+?)[*_`\s]*$", re.M)
+REVISADO = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?REVISADO\s*:\s*(.+?)[*_`\s]*$", re.M)
+TIPOS_ARCHIVO = {"video": (".mp4", ".mov", ".m4v", ".webm"), "foto": (".jpg", ".jpeg", ".png", ".webp", ".heic"),
+                 "texto": (".pdf", ".md", ".txt", ".docx", ".html")}
+REVISION_MAX = 12000  # letras de revision/ que caben en el sistema; pasado esto, Rubén las lee del archivo
+_mundo_cerrojo = threading.Lock()
+
+
+def en_negocio(c, nombre):
+    """(ruta, cómo se le nombra a Rubén) de negocio/<nombre>; en una carpeta de antes de El Taller, en su raíz."""
+    d = carpeta(c)
+    rel = ("negocio/" if os.path.isdir(os.path.join(d, "negocio")) else "") + nombre
+    return os.path.join(d, *rel.split("/")), rel
+
+
+def mundo_leer(c):
+    try:
+        with open(en_negocio(c, "mundo.json")[0], encoding="utf-8") as f:
+            m = json.load(f)
+    except (OSError, ValueError):
+        m = {}
+    m = m if isinstance(m, dict) else {}
+    for k, v in (("meta", {}), ("misiones", []), ("fallas", [])):
+        m.setdefault(k, v)
+    return m
+
+
+def mundo_cambiar(c, fn, motivo):
+    ruta, rel = en_negocio(c, "mundo.json")
+    with _mundo_cerrojo:  # (otro Rubén del mismo negocio escribe el mismo archivo: entre procesos, lo cuida el replace)
+        m = mundo_leer(c)
+        fn(m)
+        os.makedirs(os.path.dirname(ruta), exist_ok=True)
+        with open(ruta + ".tmp", "w", encoding="utf-8", newline="\n") as f:
+            json.dump(m, f, ensure_ascii=False, indent=1)
+            f.write("\n")
+        os.replace(ruta + ".tmp", ruta)
+    memoria_commit(carpeta(c), motivo, rel)
+
+
+def revision_listas(c):
+    """{tipo: [«- lo que se revisa · fecha»]} de revision/*.md."""
+    d, out = en_negocio(c, "revision")[0], {}
+    try:
+        nombres = sorted(os.listdir(d))
+    except OSError:
+        return out
+    for n in nombres:
+        if n.endswith(".md") and not n.startswith("."):
+            try:
+                with open(os.path.join(d, n), encoding="utf-8") as f:
+                    lineas = [x.strip() for x in f if x.startswith("- ")]
+            except OSError:
+                continue
+            if lineas:
+                out[n[:-3]] = lineas
+    return out
+
+
+def _parecida(a, b):
+    a, b = [re.sub(r"\W+", " ", re.sub(r"^- |\s·\s\d{4}-\d{2}-\d{2}\s*$", "", x.strip()).lower()).strip() for x in (a, b)]
+    return a == b or (min(len(a), len(b)) > 12 and (a in b or b in a)) or difflib.SequenceMatcher(None, a, b).ratio() > 0.8
+
+
+def revision_anotar(c, tipo, regla, quien):
+    """Lo que el dueño corrigió de un trabajo → revision/<tipo>.md, al tiro y a la vista. Si ya estaba, Rubén lo tenía y no
+    lo aplicó: no se repite, queda como falla (la autocrítica sale de ahí). → la línea que se le agrega al mensaje."""
+    tipo = slug(tipo) if tipo.strip() else "todo"
+    regla = re.sub(r"\s+", " ", regla).strip().rstrip(".")
+    if not regla:
+        return ""
+    ya = next((x for x in revision_listas(c).get(tipo, []) if _parecida(x, regla)), None)
+    if ya:
+        mundo_cambiar(c, lambda m: m["fallas"].append({"t": time.strftime("%Y-%m-%d %H:%M"), "tipo": tipo, "regla": re.sub(r"\s·\s\d{4}-\d{2}-\d{2}\s*$", "", ya[2:]),
+                                                        "de": quien}), "Falla: %s" % regla[:60])
+        evento("Rubén no aplicó algo que tenía anotado (%s): %s" % (tipo, regla[:80]), "aviso")
+        return "Eso ya lo tenía anotado y no lo apliqué. Queda marcado para no repetirlo."
+    ruta, rel = en_negocio(c, "revision/%s.md" % tipo)
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    nuevo = not os.path.exists(ruta)
+    with open(ruta, "a", encoding="utf-8", newline="\n") as f:
+        if nuevo:
+            f.write("# %s\n\nLo que Rubén revisa antes de entregarle un trabajo de este tipo a %s: lo que ya decidieron. Una "
+                    "línea por cosa; se puede corregir a mano.\n\n" % (tipo.capitalize(), c["negocio"].get("dueno") or "el dueño"))
+        f.write("- %s · %s\n" % (regla, time.strftime("%Y-%m-%d")))
+    memoria_commit(carpeta(c), "Revisión de %s: %s" % (tipo, regla[:60]), rel)
+    evento("Anotado para revisar (%s): %s" % (tipo, regla[:80]))
+    return "Anotado para siempre: «%s»." % regla
+
+
+def dicho_por_el_dueno(c, cita):
+    """¿El dueño dijo esto (tal cual, sin importar mayúsculas ni espacios)? Lo que cuenta como prueba es lo que él dijo."""
+    norm = lambda t: re.sub(r"\s+", " ", t or "").strip().lower()  # noqa: E731
+    cita = norm(cita)
+    if len(cita) < 3:
+        return False
+    try:
+        with open(os.path.join(PRIV, "conversacion.jsonl"), "rb") as f:
+            f.seek(max(0, os.path.getsize(f.name) - (8 << 20)))
+            lineas = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return False
+    for x in reversed(lineas):
+        try:
+            j = json.loads(x)
+        except ValueError:
+            continue
+        if j.get("de") == "dueno" and cita in norm(j.get("texto")):
+            return True
+    return False
+
+
+def prueba_ok(c, prueba):
+    """Una misión se cumple con prueba: un link, un archivo de su carpeta, o lo que el dueño dijo, «entre comillas»."""
+    p = prueba.strip().strip("`'")
+    if re.match(r"^https?://\S+$", p):
+        return True
+    cita = re.match(r'^[«"“](.+?)[»"”]$', p)
+    if cita:
+        return dicho_por_el_dueno(c, cita.group(1))
+    d = os.path.realpath(carpeta(c))
+    ruta = os.path.realpath(os.path.join(d, os.path.expanduser(p)))
+    return ruta.startswith(d + os.sep) and os.path.isfile(ruta)
+
+
+def mundo_marcas(c, crudo, quien="Rubén"):
+    """Las líneas del mundo que escribió Rubén (>> META, >> MISION, >> CUMPLIDA, >> REVISAR) → (crudo sin ellas, lo que
+    se le agrega a su mensaje). El dueño no ve esas líneas: ve lo que cambió. Si algo falla, su mensaje sale igual."""
+    limpio = REVISAR.sub("", CUMPLIDA.sub("", MISION.sub("", META.sub("", crudo))))
+    if not carpeta(c) or limpio == crudo:
+        return crudo, []
+    try:
+        return limpio, _mundo_marcas(c, crudo, quien)
+    except Exception as e:  # noqa: BLE001
+        evento("No pude anotar lo de su mundo: %s" % e, "error")
+        return limpio, []
+
+
+def _mundo_marcas(c, crudo, quien):
+    extra, hoy = [], time.strftime("%Y-%m-%d %H:%M")
+    metas = [[y.strip() for y in x.split("|")] for x in META.findall(crudo)]
+    if metas:
+        p = metas[-1] + [""]
+        mundo_cambiar(c, lambda m: m.update(meta={"texto": p[0][:300], "medida": p[1][:200], "desde": hoy[:10]},
+                                            metas_antes=(m.get("metas_antes") or [])[-9:] + ([m["meta"]] if m["meta"] else [])),
+                      "Meta: %s" % p[0][:60])
+        evento("La meta de %s: %s" % (c["negocio"].get("nombre") or "su negocio", p[0][:100]))
+    for x in MISION.findall(crudo)[:3]:
+        p = [y.strip() for y in x.split("|")] + ["", "", ""]
+        if not p[1]:
+            continue
+        para = "dueno" if p[0].lower() in ("tú", "tu", "él", "el", "dueño", "dueno", "ella") else "ruben"
+
+        def nueva(m, p=p, para=para):
+            n = max([int(re.sub(r"\D", "", y.get("id", "")) or 0) for y in m["misiones"]] + [0]) + 1
+            m["misiones"].append({"id": "m%d" % n, "para": para, "que": p[1][:200], "para_que": p[2][:300],
+                                  "cumplida_si": p[3][:300], "estado": "abierta", "creada": hoy, "de": quien})
+        mundo_cambiar(c, nueva, "Misión: %s" % p[1][:60])
+        evento("Misión nueva (%s): %s" % ("para el dueño" if para == "dueno" else "de Rubén", p[1][:80]))
+    for x in CUMPLIDA.findall(crudo)[:5]:
+        mid, _, prueba = x.partition("|")
+        mid, prueba = mid.strip().lower(), prueba.strip()
+        abierta = next((y for y in mundo_leer(c)["misiones"] if y.get("id") == mid and y.get("estado") == "abierta"), None)
+        if not abierta:
+            continue
+        if not prueba or not prueba_ok(c, prueba):
+            evento("No cerré la misión %s («%s»): su prueba no aparece (%s)" % (mid, abierta["que"][:60], prueba[:80] or "sin prueba"), "aviso")
+            continue
+        mundo_cambiar(c, lambda m, mid=mid, prueba=prueba: [y.update(estado="cumplida", prueba=prueba[:300], cerrada=hoy)
+                                                             for y in m["misiones"] if y.get("id") == mid],
+                      "Misión cumplida: %s" % abierta["que"][:60])
+        evento("Misión cumplida: %s" % abierta["que"][:80])
+    for x in REVISAR.findall(crudo)[:5]:
+        tipo, _, regla = x.partition("|")
+        extra.append(revision_anotar(c, tipo if regla else "todo", regla or tipo, quien))
+    return [x for x in extra if x]
+
+
+def mundo_sistema(c):
+    """Lo que va en el sistema de cada turno: lo ya decidido (revision/) y su mundo (la meta y las misiones abiertas)."""
+    if not carpeta(c):
+        return ""
+    out, listas = "", revision_listas(c)
+    rel = en_negocio(c, "revision")[1]
+    if listas:
+        cuerpo = "\n\n".join("%s (`%s/%s.md`):\n%s" % (t, rel, t, "\n".join(ls)) for t, ls in listas.items())
+        if len(cuerpo) > REVISION_MAX:
+            cuerpo = "Son muchas para ponerlas aquí: léelas en `%s/` antes de hacer un trabajo (%s)." % (rel, ", ".join(listas))
+        out += ("\n## Lo que ya decidieron (lo revisas antes de entregar cualquier trabajo)\nCada línea es algo que %s ya "
+                "decidió o corrigió. Aplícalo sin que te lo recuerde: que te lo tenga que repetir es una falla.\n\n%s\n") % (
+            c["negocio"].get("dueno") or "el dueño", cuerpo)
+    m = mundo_leer(c)
+    abiertas = [x for x in m["misiones"] if x.get("estado") == "abierta"]
+    if m["meta"] or abiertas:
+        out += "\n## Su mundo (`%s`, lo lleva El Taller con tus líneas >>)\n" % en_negocio(c, "mundo.json")[1]
+        out += ("La meta: %s%s (desde el %s).\n" % (m["meta"]["texto"], " · se mide: " + m["meta"]["medida"] if m["meta"].get("medida") else "",
+                                                     m["meta"].get("desde", "?")) if m["meta"] else "La meta: todavía no la dijo.\n")
+        if abiertas:
+            out += "Misiones abiertas:\n%s\n" % "\n".join("- %s · %s · %s%s" % (
+                x["id"], "para él" if x.get("para") == "dueno" else "tuya", x["que"],
+                " · cumplida cuando: " + x["cumplida_si"] if x.get("cumplida_si") else "") for x in abiertas[-12:])
+        hechas = [x for x in m["misiones"] if x.get("estado") == "cumplida"]
+        if hechas:
+            out += "Cumplidas: %d (la última: %s, el %s).\n" % (len(hechas), hechas[-1]["que"], hechas[-1].get("cerrada", "?")[:10])
+    return out
+
+
+def tecnica_video(ruta):
+    """Lo que hace que un teléfono no abra un video (Iván, 2026-12-07: yuv444p al quemar textos con ass). "" si está bien
+    o no hay cómo saberlo."""
+    fp = shutil.which("ffprobe")
+    if not fp or not ruta.lower().endswith(TIPOS_ARCHIVO["video"]):
+        return ""
+    try:
+        r = subprocess.run([fp, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,pix_fmt", "-of", "json",
+                            ruta], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+        s = (json.loads(r.stdout or "{}").get("streams") or [{}])[0]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return ""
+    malo = ([("viene en %s" % s["codec_name"])] if s.get("codec_name") not in (None, "h264", "hevc") else []) + \
+           ([("su color es %s" % s["pix_fmt"])] if s.get("pix_fmt") not in (None, "yuv420p", "yuvj420p") else [])
+    return ("muchos teléfonos no lo abren (%s): expórtalo en H.264 con -pix_fmt yuv420p" % ", ".join(malo)) if malo else ""
+
+
+def revisar_antes(c, m, crudo):
+    """Antes de que le lleguen archivos al dueño: Rubén los revisa contra lo ya decidido (revision/) y lo que el teléfono no
+    abre, en la misma sesión (su caché está tibio), y arregla lo que no cumple. Una sola pasada. → el crudo que se manda."""
+    archivos = [x.strip() for x in ARCHIVO.findall(crudo)][:5]
+    if not archivos:
+        return crudo
+    listas, partes = revision_listas(c), []
+    for a in archivos:
+        try:
+            ruta = archivo_para_dueno(c, a)[0]
+        except ValueError:
+            continue  # (el envío le dice por qué no sale)
+        tipos = [t for t, ext in TIPOS_ARCHIVO.items() if ruta.lower().endswith(ext)]
+        tipos += (["texto"] if tipos[:1] in (["video"], ["foto"]) else []) + ["todo"]  # (un video o una foto también llevan texto)
+        reglas = [x for t in dict.fromkeys(tipos) for x in listas.get(t, [])]
+        tec = tecnica_video(ruta)
+        if reglas or tec:
+            partes.append("%s:%s\n%s" % (a, "\n- TÉCNICO: " + tec if tec else "", "\n".join(reglas)))
+    if not partes:
+        return crudo
+    texto = ("[El Taller] Antes de que esto le llegue a %s, revísalo como si fueras él con el teléfono en la mano. Mira de "
+             "verdad cada archivo (de un video, saca unos cuadros con ffmpeg y míralos, y lee los textos que lleva) y compáralo "
+             "con lo que ya decidieron:\n\n%s\n\nLo que no cumpla, arréglalo ahora (sin rehacer lo que ya está bien). Después "
+             "escribe de nuevo el mensaje completo para él (lo que le ibas a decir, con lo que cambió) con sus líneas >> ARCHIVO, "
+             "y al final una línea `>> REVISADO: <lo que revisaste y lo que arreglaste, en una frase>`. Lo que le ibas a "
+             "mandar:\n\n%s") % (c["negocio"].get("dueno") or "el dueño", "\n\n".join(partes), crudo)
+    try:
+        otro = pensar(cargar(), {"canal": m["canal"], "texto": texto, "sistema": True, "a": m["a"]})
+    except Parado:
+        raise
+    except Exception as e:  # noqa: BLE001 · si la revisión se cae, sale lo que había
+        evento("No pude revisar antes de mandar: %s" % e, "aviso")
+        return crudo
+    if not otro.strip():
+        return crudo
+    hecho = [x.strip() for x in REVISADO.findall(otro)]
+    evento("Revisé antes de mandar: %s" % (hecho[-1][:160] if hecho else "(no dijo qué)"))
+    if not ARCHIVO.findall(otro):  # se le olvidaron las líneas: van las de antes
+        otro += "\n" + "\n".join(">> ARCHIVO: %s" % a for a in archivos)
+    return REVISADO.sub("", otro)
+
+
+_ordenar = {"intentado": False}
+
+
+def ordenar_revision(c):
+    """Una vez por carpeta: lo que la memoria tiene de cómo se hacen los trabajos (las 80 líneas de Iván) pasa a revision/.
+    Lo hace Rubén mismo (sabe leerlo), sin el dueño: nadie ve su respuesta. Corre con el programa quieto."""
+    d = carpeta(c)
+    if _ordenar["intentado"] or not d or c.get("revision_ordenada") or (c.get("oficio") or {}).get("mismo"):
+        return
+    _ordenar["intentado"] = True
+    mem = os.path.join(d, *memoria_de(c).split("/"))
+    try:
+        with open(mem, encoding="utf-8") as f:
+            importante = hilo.Hilo._seccion(f.read(), "Lo importante") if hilo else []
+    except OSError:
+        importante = []
+    if len(importante) < 12 or revision_listas(c):
+        cambiar(lambda c2: c2.update(revision_ordenada=VERSION))
+        return
+    dueno, rel = c["negocio"].get("dueno") or "el dueño", en_negocio(c, "revision")[1]
+    pedido = ("[El Taller] Tarea interna, sin %s (nadie lee tu respuesta). Ordena lo que te ha enseñado. En `%s`, sección «Lo "
+              "importante», hay %d líneas por fecha. Todo lo que dice cómo tiene que ser un trabajo que le entregas (videos, fotos, "
+              "portadas, textos, páginas, cotizaciones, las palabras que se usan y las que no) pásalo a `%s/<tipo>.md`, con "
+              "tipo: video, foto, texto (lo escrito: textos de publicaciones, de pantalla, artículos), pagina, cotizacion o todo "
+              "(lo que vale para todo lo que sale del negocio). Cada archivo: un título `# Tipo`, una línea que diga qué es, y "
+              "una línea por cosa: `- <lo que se revisa, que se pueda comprobar mirando el trabajo> · <la fecha de la línea "
+              "original>`. Junta lo repetido; si dos se contradicen, vale la más nueva. No inventes ni pierdas nada: si una línea "
+              "termina en «…», está cortada, búscala entera con `git log -p -- %s` o en .conversaciones/. Después quita de «Lo "
+              "importante» lo que pasaste, sin tocar el formato (`## Lo importante`, `## Conversaciones`, una línea `- "
+              "AAAA-MM-DD · …` por cosa). Haz un commit. Si sabes qué quiere lograr %s con su negocio ahora (en sus palabras), "
+              "termina con una línea `>> META: <eso> | <cómo se mide>`. Responde con un resumen de una línea.") % (
+        dueno, memoria_de(c), len(importante), rel, memoria_de(c), dueno)
+    evento("Ordeno lo que %s le ha enseñado a Rubén: de la memoria a lo que se revisa antes de entregar" % dueno)
+    try:
+        with _pensando:
+            out = correr_agente(c, {"prompt": pedido, "sistema": "Eres Rubén, de El Taller, ordenando tu propia memoria.",
+                                    "cwd": d, "herramientas": True, "dirs": [], "sesion": None, "confirmado": False,
+                                    "abre_sistema": False, "correo": "", "canal": "dueno", "guardar_sesion": lambda s_: None})
+    except Exception as e:  # noqa: BLE001 · se intenta de nuevo cuando el programa vuelva a partir
+        evento("No pude ordenar la memoria: %s" % e, "aviso")
+        return
+    mundo_marcas(c, out)
+    n = sum(len(x) for x in revision_listas(c).values())
+    cambiar(lambda c2: c2.update(revision_ordenada=VERSION))
+    evento("Memoria ordenada: %d cosas que Rubén revisa antes de entregar (%s)" % (n, re.sub(r"\s+", " ", META.sub("", out))[:160]))
+
+
 def hilo_de(c):
     """La conversación del dueño en tramos cortos (hilo.py) y su memoria (negocio/memoria.md). None sin hilo.py o sin
     negocio. Todo lo dicho queda en .conversaciones/ de su carpeta (fuera de git), donde Ruben lo puede buscar."""
@@ -1698,7 +2024,9 @@ def hilo_de(c):
     return hilo.Hilo(os.path.join(PRIV, "hilos.json"), os.path.join(d, *mem.split("/")),
                      lambda s_, p_, e_: pensar_chico(cargar(), s_, p_, e_), quien_ia="Ruben",
                      donde="lo del negocio va a identidad.md, reglas.md, decisiones.md, tareas.md y preguntas.md (en "
-                           "negocio/) y lo que se puede contar a los clientes a publico.md: Ruben ya lo deja ahí.",
+                           "negocio/), lo que se puede contar a los clientes a publico.md, y cómo tiene que ser un trabajo "
+                           "que se entrega (videos, fotos, textos, portadas, palabras que se usan o no) a revision/: Ruben "
+                           "ya lo deja ahí.",
                      al_cambiar_memoria=lambda motivo: memoria_commit(d, motivo, mem),
                      log=lambda *a: evento(" ".join(str(x) for x in a)),
                      # (otro Rubén del mismo negocio habla con el mismo dueño: su registro va aparte)
@@ -2067,6 +2395,7 @@ def trabajador():
                         h.mantener()
                 except Exception as e:  # noqa: BLE001
                     evento("No pude cerrar el tramo de conversación: %s" % e, "aviso")
+                ordenar_revision(cargar())
             continue
         juntos = juntar(juntos)
         por = {}
@@ -2304,6 +2633,13 @@ def atender(m):
             crudo = pensar(c, {"canal": m["canal"], "texto": texto, "sistema": m.get("sistema"), "a": m["a"],
                                "nombres": any(x.get("quien") for x in m["partes"])}, confirmado=bool(confirmado),
                            abre=bool(m.get("abre")), tramo=tramo)
+        del_mundo = []
+        if not cliente:  # lo que cambió en su mundo, y antes de mandarle archivos, la revisión
+            crudo, del_mundo = mundo_marcas(cargar(), crudo)
+            revisado = revisar_antes(cargar(), m, crudo)
+            if revisado is not crudo:
+                crudo, mas = mundo_marcas(cargar(), revisado)
+                del_mundo += mas
         avisos = [x.strip() for x in AVISO.findall(crudo)] if cliente else []
         pide = [x.strip() for x in CONFIRMAR.findall(crudo)] if not cliente else []
         cambio = [x.strip() for x in SISTEMA.findall(crudo)] if not cliente and not m.get("abre") else []
@@ -2312,6 +2648,8 @@ def atender(m):
         respuesta = para_chat(OTRO_RUBEN.sub("", ARCHIVO.sub("", SISTEMA.sub("", CONFIRMAR.sub("", AVISO.sub("", crudo))))), m["canal"])
         if respuesta.strip().strip("*_").lower() == SILENCIO:  # en un grupo, lo que no era para él: no se manda nada
             respuesta = ""
+        if del_mundo:  # «Anotado para siempre: …»: que vea que quedó
+            respuesta = (respuesta + "\n\n" if respuesta else "") + "\n".join(del_mundo)
         if cambio:
             original = "\n\n".join(x["texto"] for x in m["partes"] if not m.get("sistema"))
             respuesta = (respuesta + "\n\n" if respuesta else "") + pedir_pin(c, m, cambio[-1][:300], original)
@@ -4286,6 +4624,7 @@ def panel_datos(c, cl, solo, escuchando):
         "instagram": {"usuario": ig.get("usuario", ""), "conectado": bool(ig.get("verificado_en"))},
         "ia": ia,
         "misiones": misiones(c, ia),
+        "mundo": mundo_leer(c) if carpeta(c) else {},
         "rubenes": lento("rubenes", rubenes, 8) if CON_PANEL else [],
         "hoja": hoja(c),
         "telegram": {"bot": c["telegram"].get("bot", ""), "nombre": c["telegram"].get("nombre", ""),

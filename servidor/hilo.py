@@ -49,6 +49,7 @@ PEDIDOS = 3000          # letras de lo que pidió la gente antes de esos, tal cu
 MEMORIA_MAX = 4000      # letras de "Lo importante": pasado esto, el modelo chico tiene que juntar o quitar
 CONVERSACIONES = 15     # líneas de "Conversaciones" que quedan (las viejas siguen en git)
 CORTO = 600             # letras por mensaje en lo que guarda el estado
+LINEA_MAX = 1000        # letras de una línea de la memoria: más corta, se cortaba a mitad de una regla (Iván: «galpón…»)
 
 ESQ_PUERTA = {"type": "object", "additionalProperties": False, "required": ["accion", "tema_nuevo", "tema"],
               "properties": {"accion": {"type": "string", "enum": ["responder", "acusar", "ignorar"]},
@@ -359,13 +360,13 @@ class Hilo:
             mem = self.leer_memoria()
             importante = self._seccion(mem, "Lo importante")
             conversaciones = self._seccion(mem, "Conversaciones")
-            fuera = {_corto(x, 400).lower() for x in olvidar if x.strip()}
+            fuera = {_corto(x, LINEA_MAX).lower() for x in olvidar if x.strip()}
             quedan = [l for l in importante if self._sin_fecha(l).lower() not in fuera]
             ya = {self._sin_fecha(l).lower() for l in quedan}
             hoy = time.strftime("%Y-%m-%d")
             nuevas = []
             for r in recordar:
-                r = _corto(r, 400).lstrip("- ")
+                r = _corto(r, LINEA_MAX).lstrip("- ")
                 if r and r.lower() not in ya and not re.search(r"(?i)(token|clave|contraseña|password)\s*[:=]", r):
                     nuevas.append("- %s · %s" % (hoy, r))
                     ya.add(r.lower())
