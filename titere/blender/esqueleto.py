@@ -12,6 +12,8 @@ La profundidad sale sola: un rayo por delante y otro por detrás, y el hueso va 
 
 Los nombres de los huesos son los de Mixamo (mixamorig:Head…), así la web no sabe de dónde vino el esqueleto.
 """
+import math
+
 import bpy
 from mathutils import Matrix, Quaternion, Vector
 from mathutils.bvhtree import BVHTree
@@ -68,7 +70,10 @@ def armar(cuerpo, cfg, uv):
         hueso(lado + "Shoulder", Vector((hom.x * 0.3, hom.y, hom.z - 0.02)), hom, "Spine2")
         hueso(lado + "Arm", hom, codo, lado + "Shoulder")
         hueso(lado + "ForeArm", codo, mun, lado + "Arm")
-        hueso(lado + "Hand", mun, ded, lado + "ForeArm")
+        # la mano en dos: la palma y los dedos juntos (como un mitón), para que se puedan doblar en los nudillos
+        nud = mun.lerp(ded, 0.45)
+        hueso(lado + "Hand", mun, nud, lado + "ForeArm")
+        hueso(lado + "HandMiddle1", nud, ded, lado + "Hand")
         hueso(lado + "UpLeg", pie, rod, "Hips")
         hueso(lado + "Leg", rod, tob, lado + "UpLeg")
         punta = Vector((tob.x, tob.y - 0.16, max(0.03, tob.z - 0.09)))
@@ -112,6 +117,7 @@ def reposo(arm):
     for pb in arm.pose.bones:
         pb.rotation_quaternion = (1, 0, 0, 0)
         pb.location = (0, 0, 0)
+        pb.scale = (1, 1, 1)
     bpy.context.view_layer.update()
 
 
@@ -166,13 +172,18 @@ def orientar(arm, nombre, eje, adelante):
     fl = _frente_local(pb.bone)
     local = Matrix((Vector((0, 1, 0)), fl, Vector((0, 1, 0)).cross(fl))).transposed()
     mundo = Matrix((y, f, y.cross(f))).transposed()
-    pb.matrix = Matrix.Translation(pb.matrix.translation) @ (mundo @ local.transposed()).to_4x4()
+    escala = Matrix.Diagonal(pb.matrix.to_scale()).to_4x4()   # la mano achicada sigue achicada
+    pb.matrix = Matrix.Translation(pb.matrix.translation) @ (mundo @ local.transposed()).to_4x4() @ escala
 
 
-def brazo(arm, lado, muneca, dedos, palma, codo, gira=0.6):
+MANO = 0.88   # las manos del modelo salieron grandes: se achican desde la muñeca
+
+
+def brazo(arm, lado, muneca, dedos, palma, codo, cierra=0.25, gira=0.6):
     """Un brazo puesto por dónde va la muñeca, hacia dónde apuntan los dedos, hacia dónde mira la palma y hacia dónde
     sale el codo (dos huesos, resuelto a mano). El codo dobla como bisagra, siempre hacia el pliegue; el antebrazo gira
     `gira` de lo que falta para que la palma mire donde debe, y la muñeca el resto (así la piel no se retuerce en un punto).
+    `cierra` dobla los dedos hacia la palma (radianes): 0 es la mano abierta del modelo, 0.4 relajada, 1 casi puño.
     Si la muñeca no alcanza, el brazo se estira hacia ella."""
     bpy.context.view_layer.update()
     pa, pf = arm.pose.bones[P + lado + "Arm"], arm.pose.bones[P + lado + "ForeArm"]
@@ -195,4 +206,9 @@ def brazo(arm, lado, muneca, dedos, palma, codo, gira=0.6):
     n = (n - y2 * n.dot(y2)).normalized()
     giro = base.angle(n) * (1 if base.cross(n).dot(y2) > 0 else -1)
     orientar(arm, lado + "ForeArm", y2, Quaternion(y2, giro * gira) @ base)
+    arm.pose.bones[P + lado + "Hand"].scale = (MANO,) * 3
     orientar(arm, lado + "Hand", dedos, palma)
+    y3 = Vector(dedos).normalized()
+    n3 = Vector(palma)
+    n3 = (n3 - y3 * n3.dot(y3)).normalized()
+    orientar(arm, lado + "HandMiddle1", y3 * math.cos(cierra) + n3 * math.sin(cierra), n3 * math.cos(cierra) - y3 * math.sin(cierra))

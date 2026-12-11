@@ -6,6 +6,8 @@ para cualquier personaje que tenga el esqueleto de esqueleto.py, sea del tamaño
 
 La mesa está a MESA m del suelo, y su borde a BORDE m delante de la cadera (la web pone la mesa ahí).
 """
+import math
+
 import bpy
 from mathutils import Vector
 
@@ -22,14 +24,20 @@ SIENTA = -0.18
 TECLADO = Vector((0.33, -0.43, MESA + 0.02))
 
 
-def sentado(arm, inclina=0.06, cabeza=(0, -0.08, 1), respira=0.0, ladeo=0.0, torso=0.0, mira=0.0, brazos=None):
-    """La pose base: sentado en un tronco, la espalda un poco hacia la mesa. `torso` y `mira` giran el pecho y la
-    cabeza hacia su izquierda (grados). `brazos` cambia uno o los dos brazos (ver brazo() en esqueleto.py)."""
+def sentado(arm, inclina=0.06, cabeza=(0, -0.08, 1), respira=0.0, ladeo=0.0, cadera=0.0, torso=0.0, mira=0.0, brazos=None):
+    """La pose base: sentado en un tronco, la espalda un poco hacia la mesa. `cadera`, `torso` y `mira` lo giran hacia
+    su izquierda (grados): el cuerpo entero, el pecho y la cabeza. `brazos` cambia uno o los dos brazos (ver brazo() en
+    esqueleto.py)."""
     reposo(arm)
     mover(arm, "Hips", (0, 0.03, SIENTA))
-    apuntar(arm, "Spine", (0, -inclina * 0.6, 1))
-    apuntar(arm, "Spine1", (0, -inclina, 1))
-    apuntar(arm, "Spine2", (0, -inclina * 1.2 - respira, 1))
+    if cadera:
+        girar(arm, "Hips", (0, 0, 1), cadera)
+    # se inclina hacia donde mira la cadera
+    g = math.radians(cadera)
+    ade = Vector((math.sin(g), -math.cos(g), 0))
+    apuntar(arm, "Spine", ade * inclina * 0.6 + Vector((0, 0, 1)))
+    apuntar(arm, "Spine1", ade * inclina + Vector((0, 0, 1)))
+    apuntar(arm, "Spine2", ade * (inclina * 1.2 + respira) + Vector((0, 0, 1)))
     if torso:
         girar(arm, "Spine1", (0, 0, 1), torso * 0.45)
         girar(arm, "Spine2", (0, 0, 1), torso * 0.55)
@@ -48,34 +56,52 @@ def sentado(arm, inclina=0.06, cabeza=(0, -0.08, 1), respira=0.0, ladeo=0.0, tor
 
 
 # Los brazos: dónde va la muñeca (x = izquierda del personaje, -y = adelante, z = arriba, en metros desde el suelo),
-# hacia dónde los dedos, hacia dónde mira la palma y hacia dónde sale el codo. El puño de la manga es grueso: la muñeca
-# va unos 7 cm sobre la mesa para que la manga apoye encima y no la atraviese.
+# hacia dónde los dedos, hacia dónde mira la palma, hacia dónde sale el codo y cuánto se doblan los dedos. El puño de
+# la manga es grueso: la muñeca va unos 7 cm sobre la mesa para que la manga apoye encima y no la atraviese.
 
 def en_la_mesa(s, adentro=0.0):
-    """Los antebrazos sobre la mesa, las palmas abajo y las manos un poco hacia el centro."""
-    return dict(muneca=(s * (0.15 - adentro), -0.30, MESA + 0.068), dedos=(-s * 0.3, -1, -0.15),
-                palma=(-s * 0.12, 0, -1), codo=(s, 0.35, -0.6))
+    """Los antebrazos sobre la mesa, las palmas abajo, las manos hacia el centro y los dedos sueltos."""
+    return dict(muneca=(s * (0.165 - adentro), -0.29, MESA + 0.066), dedos=(-s * 0.6, -0.8, -0.12),
+                palma=(-s * 0.1, 0, -1), codo=(s, 0.35, -0.6), cierra=0.45)
 
 
-def escribir(s, fase):
-    """Las manos en el teclado del laptop; `fase` (-1 a 1) sube una mano y baja la otra."""
-    t = TECLADO + Vector((-0.09, 0.05, 0)) if s == DER else TECLADO + Vector((0.07, 0.0, 0))
-    return dict(muneca=(t.x - 0.04, t.y + 0.12, MESA + 0.07 + fase * 0.012), dedos=(0.3, -1, -0.32 - fase * 0.25),
-                palma=(0.1, 0, -1), codo=(s, 0.3, -0.5))
+# el teclado visto desde Rubén: hacia el fondo (lejos de él) y a lo ancho (hacia su derecha). El laptop está girado
+# 0.38 rad (Escena.jsx), así que el fondo apunta un poco hacia su izquierda.
+FONDO = Vector((0.371, -0.929, 0))
+ANCHO = Vector((-0.929, -0.371, 0))
 
 
-# el café: la taza va en la mesa a la derecha, la mano la toma por el costado (la palma hacia la taza)
-AGARRA = dict(muneca=(DER * 0.34, -0.29, MESA + 0.065), dedos=(0.25, -1, 0), palma=(1, 0, 0), codo=(DER, 0.2, -0.6))
+def escribir(s, toca=0.0, corre=0.0):
+    """Una mano en el teclado: los dedos en las teclas y la muñeca apoyada delante del laptop. `toca` (0 a 1) baja los
+    dedos a una tecla; `corre` mueve la mano a lo ancho del teclado (metros)."""
+    teclas = TECLADO + ANCHO * ((0.06 if s == DER else -0.06) + corre)
+    m = teclas - FONDO * 0.13
+    return dict(muneca=(m.x, m.y, MESA + 0.065 + toca * 0.006), dedos=FONDO + Vector((0, 0, -0.35)),
+                palma=(0, 0, -1), codo=(s, 0.5 if s == DER else 0.0, -0.6), cierra=0.42 + toca * 0.3)
+
+
+# el café: la taza va en la mesa a la derecha, la mano la toma por el costado (la palma hacia la taza, los dedos la rodean)
+AGARRA = dict(muneca=(DER * 0.34, -0.29, MESA + 0.065), dedos=(0.25, -1, 0), palma=(1, 0, 0), codo=(DER, 0.2, -0.6), cierra=0.45)
+VA_A_LA_TAZA = dict(muneca=(DER * 0.26, -0.27, MESA + 0.12), dedos=(0.1, -1, -0.2), palma=(0.6, 0, -0.8), codo=(DER, 0.2, -0.6), cierra=0.15)
+SUBE = dict(muneca=(DER * 0.2, -0.27, 0.98), dedos=(0.1, -0.95, 0.3), palma=(1, 0, 0), codo=(DER, 0.1, -1), cierra=0.45)
 # a la boca: la taza (al lado de la palma) frente a la boca, ladeada hacia él; la boca está a ~1.2 m y 18 cm adelante
-A_LA_BOCA = dict(muneca=(DER * 0.075, -0.19, 1.135), dedos=(0, -0.89, 0.45), palma=(1, 0, 0), codo=(DER * 0.7, 0.1, -1))
-# pensar: el codo en el borde de la mesa y el mentón (~1.1 m, bajo la barba) sobre la palma
-AL_MENTON = dict(muneca=(DER * 0.085, -0.11, 1.03), dedos=(0.78, -0.1, 0.62), palma=(0, 0.2, 1), codo=(DER * 0.6, -0.1, -1))
+A_LA_BOCA = dict(muneca=(DER * 0.075, -0.19, 1.135), dedos=(0, -0.89, 0.45), palma=(1, 0, 0), codo=(DER * 0.7, 0.1, -1), cierra=0.45)
+# pensar: el codo en el borde de la mesa y el mentón (~1.1 m, bajo la barba) sobre el puño suelto
+AL_MENTON = dict(muneca=(DER * 0.085, -0.11, 1.03), dedos=(0.78, -0.1, 0.62), palma=(0, 0.2, 1), codo=(DER * 0.6, -0.1, -1), cierra=0.75)
 
 
 def saluda(lado):
-    """La mano arriba, la palma hacia el visitante; `lado` (-1 a 1) la mueve de un lado al otro."""
+    """La mano arriba, abierta, la palma hacia el visitante; `lado` (-1 a 1) la mueve de un lado al otro."""
     return dict(muneca=(DER * 0.37 + DER * lado * 0.05, -0.1, 1.24), dedos=(DER * lado * 0.35, -0.08, 1),
-                palma=(0, -1, 0), codo=(DER, 0.25, -1))
+                palma=(0, -1, 0), codo=(DER, 0.25, -1), cierra=0.05)
+
+
+# trabajar: el cuerpo vuelto hacia el laptop; cada mano toca teclas a su ritmo (cuadros de cada toque, en 72)
+TOQUES = {DER: (5, 13, 25, 31, 47, 58, 66), IZQ: (9, 18, 22, 38, 44, 54, 62)}
+
+
+def _toca(s, f):
+    return max([0.0] + [1 - abs(f - t) / 3 for t in TOQUES[s] if abs(f - t) < 3])
 
 
 def clips():
@@ -87,21 +113,29 @@ def clips():
         (95, lambda a: sentado(a, respira=0.01, cabeza=(-0.03, -0.1, 1), ladeo=0.03)),
         (140, lambda a: sentado(a)),
     ]
-    c["trabajar"] = [(f, (lambda fase: lambda a: sentado(a, inclina=0.16, cabeza=(0, -0.32, 1), torso=16, mira=18, brazos={
-        "Right": escribir(DER, fase), "Left": escribir(IZQ, -fase)}))(fase))
-        for f, fase in ((0, 0), (4, 1), (8, -0.6), (12, 0.8), (16, -1), (21, 0.3), (25, 1), (29, -0.8), (33, 0.5),
-                        (38, -0.9), (42, 0.2), (48, 0))]
+    c["trabajar"] = []
+    for f in range(0, 73, 3):
+        ida = math.sin(f / 72 * 2 * math.pi)   # la mano derecha va y vuelve por el teclado, la cabeza la sigue apenas
+        c["trabajar"].append((f, (lambda f, ida: lambda a: sentado(
+            a, inclina=0.14, cabeza=(0, -0.24, 1), cadera=14, torso=18, mira=4 + ida * 2, respira=0.01 * ida, brazos={
+                "Right": escribir(DER, _toca(DER, f), corre=0.02 * ida), "Left": escribir(IZQ, _toca(IZQ, f))}))(f, ida)))
     c["pensar"] = [
         (0, lambda a: sentado(a, cabeza=(-0.1, -0.04, 1), ladeo=-0.06, brazos={"Right": AL_MENTON})),
         (60, lambda a: sentado(a, cabeza=(-0.16, 0.0, 1), ladeo=-0.1, brazos={"Right": AL_MENTON})),
         (120, lambda a: sentado(a, cabeza=(-0.1, -0.04, 1), ladeo=-0.06, brazos={"Right": AL_MENTON})),
     ]
+    # la mano se levanta, va abierta a la taza, la toma, la sube y la lleva a la boca (y vuelve igual): sin arrastrarse
+    # por la mesa ni atravesarla
     c["cafe"] = [
         (0, lambda a: sentado(a)),
+        (9, lambda a: sentado(a, brazos={"Right": VA_A_LA_TAZA})),
         (18, lambda a: sentado(a, brazos={"Right": AGARRA})),
+        (30, lambda a: sentado(a, cabeza=(0, -0.04, 1), brazos={"Right": SUBE})),
         (42, lambda a: sentado(a, cabeza=(0, 0.02, 1), brazos={"Right": A_LA_BOCA})),
         (78, lambda a: sentado(a, cabeza=(0, 0.16, 1), brazos={"Right": A_LA_BOCA})),
+        (89, lambda a: sentado(a, cabeza=(0, -0.04, 1), brazos={"Right": SUBE})),
         (100, lambda a: sentado(a, brazos={"Right": AGARRA})),
+        (109, lambda a: sentado(a, brazos={"Right": VA_A_LA_TAZA})),
         (120, lambda a: sentado(a)),
     ]
     c["saludar"] = [(0, lambda a: sentado(a)), (14, lambda a: sentado(a, cabeza=(0, 0, 1), brazos={"Right": saluda(0)}))]
@@ -133,6 +167,8 @@ def grabar(arm):
                     pb.rotation_quaternion = q
                 previo[pb.name] = q
                 pb.keyframe_insert("rotation_quaternion", frame=cuadro, group=pb.name)
+                if pb.name.endswith("Hand"):   # las manos van achicadas (esqueleto.MANO)
+                    pb.keyframe_insert("scale", frame=cuadro, group=pb.name)
             arm.pose.bones[P + "Hips"].keyframe_insert("location", frame=cuadro, group=P + "Hips")
         acciones[nombre] = acc
     arm.animation_data.action = None
@@ -151,6 +187,6 @@ def mano_derecha(arm, accion, cuadro, separa=0.0):
     arm.animation_data.action = accion
     bpy.context.scene.frame_set(cuadro)
     pb = arm.pose.bones[P + "RightHand"]
-    p = arm.matrix_world @ pb.head.lerp(pb.tail, 0.45) + frente(arm, "RightHand") * separa
+    p = arm.matrix_world @ pb.head.lerp(pb.tail, 0.85) + frente(arm, "RightHand") * separa
     arm.animation_data.action = None
     return Vector(p)
