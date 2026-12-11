@@ -267,7 +267,7 @@ async function tgReaccion(env, chat, id, emoji) {
 //   POST /ruben/codigo?c=   (Bearer <clave>) {codigo}                  su código de pareo (30 min, sirve una vez)
 //   POST /ruben/enviar?c=   (Bearer <clave>) {to, texto} | {leido}    texto a un dueño suyo · "leído + escribiendo…"
 //   GET  /ruben/media?c=&id=   (Bearer <clave>)                         un archivo que le llegó a él
-//   POST /ruben/archivo?c=&to=&nombre=   (Bearer <clave>, el archivo en el cuerpo)   un archivo a un dueño suyo (nunca a un lead)
+//   POST /ruben/archivo?c=&to=&nombre=   (Bearer <clave>, el archivo en el cuerpo)   un archivo a un dueño suyo (o, desde el de El Taller, a un lead de 24 h)
 // El PIN del dueño (cambiar cómo funciona el sistema, no su negocio): vive aquí, nunca en su computador ni en el chat.
 //   POST /ruben/pin/pedir?c=   (Bearer <clave>) {resumen, to}  → {q, crear}   un pedido de PIN (15 min, sirve una vez). El enlace
 //        (con r) se lo manda Rubén directo al WhatsApp del dueño `to`: el computador nunca lo ve, así no puede crear ni poner el PIN.
@@ -517,9 +517,13 @@ async function ruben(request, env, url) {
       return json(r);
     }
     if (p === "/ruben/archivo" && request.method === "POST") {
-      // solo a un dueño de este computador: a quien escribe sin ser dueño (un lead) nunca le llegan archivos
+      // A sus dueños, siempre. El computador de El Taller además le devuelve archivos (sus reels) a quien le escribió en
+      // las últimas 24 h, igual que el texto: los demás computadores nunca le mandan archivos a un lead.
       const a = String(url.searchParams.get("to") || "").replace(/\D/g, "");
-      if (!a || (await cajaPedir(env, "ruben", "/ruben/ruta", { de: a })).cliente !== cliente) return json({ error: "ese número no es dueño de este computador" }, 403);
+      const ru = a ? await cajaPedir(env, "ruben", "/ruben/ruta", { de: a }) : {};
+      const dueno = !!a && ru.cliente === cliente;
+      const lead = !!a && !dueno && cliente === (ru.propio || env.RUBEN_CLIENTE_PROPIO) && (await cajaPedir(env, "cliente:" + cliente, "/ruben/lead", { de: a })).ok;
+      if (!dueno && !lead) return json({ error: "ese número no es dueño de este computador" }, 403);
       if (Number(request.headers.get("content-length") || 0) > ARCHIVO_MAX) return json({ error: `pesa más de ${ARCHIVO_MAX >> 20} MB` }, 413);
       const datos = await request.arrayBuffer();
       if (!datos.byteLength) return json({ error: "el archivo llegó vacío" }, 400);
