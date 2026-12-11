@@ -309,6 +309,11 @@ async function rubenRepartir(env, rub, e, ch, m, canal) {
   x.entry.push({ ...e, changes: [{ ...ch, value: { ...v, contacts: contactos, messages: [m] } }] });
   x.ids.push(m.id, ...["image", "audio", "video", "document", "sticker"].map((t) => m[t] && m[t].id).filter(Boolean));
   if (r.cliente) x.duenos.push(de);  // atado: es dueño (el aviso de apagado es solo para dueños)
+  if (r.video) {  // recién atado y mandó su video de la misión 1 antes de tener computador: le llega a su Rubén ahora
+    const v = videoMision(env, de, r.video);
+    x.entry.push(v.entrada);
+    x.ids.push(...v.ids);
+  }
   else x.leads.push(de);  // no es dueño de nadie: le escribió a El Taller (su Rubén le puede contestar por 24 h)
 }
 
@@ -445,7 +450,12 @@ async function tgArchivo(env, chat, datos, mime, nombre) {
 //   GET  /entrar/estado?s=          → {listo, token?}   el token (30 días) se entrega una sola vez
 //   GET  /yo     (Bearer <token>)   → su hoja: número, plan, misiones
 //   POST /salir  (Bearer <token>)   cierra esa sesión. Por WhatsApp, «SALIR» cierra todas las de ese número.
-//   POST /stripe                    el webhook de Stripe (Stripe-Signature; secreto STRIPE_WEBHOOK_SECRET; link STRIPE_PLAN_LINK)
+//   POST /plan/cancelar (Bearer)    cancela su plan en Stripe ya mismo (STRIPE_KEY)
+//   POST /stripe                    el webhook de Stripe (Stripe-Signature; secreto STRIPE_WEBHOOK_SECRET; link STRIPE_PLAN_LINK).
+//                                   Al cancelarse: le devuelve lo que no usó, proporcional (devolver), y les avisa a él y a JP.
+// Lo que el Plan promete («lo mantenemos andando»): la alarma de la caja (vigilar, cada 10 min) le avisa a JP cuando el computador de
+// alguien con el Plan deja de conectarse, y cuando vuelve. El video de la misión 1 de quien no tenía computador le llega a su
+// Rubén apenas queda dueño de uno (videoMision).
 // En la caja "ruben": ent:<código> {sh, vence, ig, pago, token?} y ents:<sha(s)> → código · ses:<sha(token)> {de, vence} ·
 // sesd:<número> sus sesiones · per:<número> {ig, video, saludado, avisado} · pcod:<PLAN-XXXX> el plan {negocio, ig, de, sesion,
 // sub, estado: pagado|cancelado} y plan:<número>, pses:<sesión>, psub:<suscripción> → su código.
@@ -453,13 +463,14 @@ const LOGIN = /RUBEN-[A-HJ-NP-Z2-9]{6}/;
 const PLAN_URL = "https://turuben.cl/#precio";
 const MISIONES = (ig) => [
   { id: "video", t: "Tu negocio en video", d: `Grábate un video de un minuto hablando de tu negocio${ig ? ", @" + ig : ""}, y mándaselo a Rubén por WhatsApp.` },
-  { id: "computador", t: "Rubén vivo en tu computador", d: "Pega la línea en el Terminal de tu computador. Son unos 10 minutos." },
+  { id: "computador", t: "Rubén vivo en tu computador", d: "Pega la línea en el Terminal de tu computador. Al terminar te muestra un código (TALLER-…): mándaselo a Rubén por WhatsApp." },
   { id: "semana", t: "Tu misión de la semana", d: "Desde aquí te las propone tu Rubén, una a la vez, para hacer crecer tu negocio." },
 ];
 const MISION_TEXTO = {
   video: (ig) => `Tu misión de ahora: grábate un video de un minuto hablando de tu negocio${ig ? ", @" + ig : ""}, y mándamelo aquí.`,
   computador: () => "Tu misión de ahora: dejar a tu Rubén vivo en tu computador, para que trabaje en tu negocio todos los días. " +
-    "Abre turuben.cl en tu computador, entra con tu WhatsApp y pega la línea que aparece. Son unos 10 minutos.",
+    "Abre turuben.cl en tu computador, entra con tu WhatsApp y pega la línea que aparece. Al terminar te muestra un código " +
+    "(TALLER-…): mándamelo aquí. Son unos 10 minutos.",
 };
 const INVITA = "Por ahora te contesto con estos pasos. Con el Plan Rubén (88 USD al mes) te contesto con inteligencia, todo lo que me mandes: " + PLAN_URL;
 const misionDe = (p, dueno) => (!p.video ? "video" : !dueno ? "computador" : "");
@@ -488,7 +499,7 @@ async function lineaRuben(env, de, m, r) {
   }
   if (dueno) return false;  // a su Rubén, como siempre
   if (mision === "video" && m.type === "video") {
-    await pedir({ que: "video", id: m.id });
+    await pedir({ que: "video", msg: m });
     await decir(env, de, "Tu video quedó ✓\n\n" + MISION_TEXTO.computador());
     return !p.pago;  // con el plan, su video sigue a la IA de El Taller (lo mira y le contesta)
   }
@@ -503,6 +514,71 @@ async function lineaRuben(env, de, m, r) {
     await decir(env, de, ahora + "\n\n" + INVITA);
   }
   return true;
+}
+
+// El video de la misión 1, como el aviso de WhatsApp que su computador ya sabe leer (va después de su código de pareo).
+function videoMision(env, de, msg) {
+  const m = { ...msg, from: de, video: { ...(msg.video || {}), caption: "Mi video de la misión 1: mi negocio, en un minuto. Te lo mandé antes de que vivieras en mi computador." } };
+  const v = { messaging_product: "whatsapp", metadata: { phone_number_id: env.RUBEN_PNID, display_phone_number: "mision1" }, contacts: [{ wa_id: de, profile: { name: "" } }], messages: [m] };
+  return { entrada: { id: "mision1", changes: [{ field: "messages", value: v }] }, ids: [m.id, m.video && m.video.id].filter(Boolean) };
+}
+
+// Stripe (STRIPE_KEY: una llave restringida de Anky, Inc. con Subscriptions y Refunds en escritura, Charges en lectura).
+async function stripeApi(env, metodo, ruta, datos, idem) {
+  if (!env.STRIPE_KEY) throw new Error("falta STRIPE_KEY");
+  const r = await fetch((env.STRIPE_BASE || "https://api.stripe.com") + "/v1/" + ruta, { method: metodo,  // STRIPE_BASE: solo para pruebas locales
+    headers: { authorization: "Bearer " + env.STRIPE_KEY, ...(datos ? { "content-type": "application/x-www-form-urlencoded" } : {}), ...(idem ? { "idempotency-key": idem } : {}) },
+    body: datos ? new URLSearchParams(datos) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j.error && j.error.message) || "Stripe respondió " + r.status);
+  return j;
+}
+
+// La devolución al cancelar: lo que no usó del período pagado, proporcional al tiempo, contra el último cargo de ese período.
+// Una sola vez por suscripción (idempotency-key): Stripe reintenta sus avisos.
+async function devolver(env, sub) {
+  const it = (sub.items && sub.items.data && sub.items.data[0]) || {};
+  const ini = sub.current_period_start || it.current_period_start, fin = sub.current_period_end || it.current_period_end;
+  const corte = sub.ended_at || sub.canceled_at || Math.floor(Date.now() / 1000);
+  if (!ini || !fin || fin <= ini || !sub.customer) return { monto: 0 };
+  const queda = Math.max(0, Math.min(1, (fin - corte) / (fin - ini)));
+  const cargos = (await stripeApi(env, "GET", `charges?customer=${encodeURIComponent(sub.customer)}&limit=10`)).data || [];
+  const c = cargos.find((x) => x.status === "succeeded" && x.created >= ini - 864e2 && x.amount > x.amount_refunded);
+  if (!c) return { monto: 0 };
+  const monto = Math.min(c.amount - c.amount_refunded, Math.round(c.amount * queda));
+  if (monto < 50) return { monto: 0 };  // menos de 50 centavos: no vale la devolución
+  await stripeApi(env, "POST", "refunds", { charge: c.id, amount: String(monto), reason: "requested_by_customer",
+    "metadata[plan]": "ruben-88", "metadata[motivo]": "proporcional al cancelar" }, "reembolso-" + sub.id);
+  return { monto, moneda: c.currency, dias: Math.round((fin - corte) / 864e2) };
+}
+const usd = (centavos) => (centavos / 100).toLocaleString("es-CL", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " USD";
+
+// Un aviso para JP: a los números dueños del computador de El Taller, por donde le hablan a Rubén.
+async function avisarJP(env, texto) {
+  const { numeros } = await cajaPedir(env, "ruben", "/ruben/linea", { que: "jp", propio: env.RUBEN_CLIENTE_PROPIO || "" });
+  for (const n of numeros || []) await rubenTexto(env, n, "El Taller · " + texto).catch((x) => console.log("avisarJP", x && x.message));
+  if (!(numeros || []).length) console.log("avisarJP sin número:", texto);
+}
+
+// Cada 10 min (la alarma de la caja "ruben"): el computador de alguien con el Plan que deja de conectarse. Un aviso por apagón, y otro cuando vuelve.
+const APAGON = 20 * 60e3;  // RUBEN_APAGON_MIN: otro margen (pruebas)
+const VIGILAR_CADA = 10 * 60e3;
+const vigilarCada = (env) => (env.RUBEN_VIGILAR_SEG ? Number(env.RUBEN_VIGILAR_SEG) * 1000 : VIGILAR_CADA);  // RUBEN_VIGILAR_SEG: pruebas
+async function vigilar(env) {
+  const { lista } = await cajaPedir(env, "ruben", "/ruben/linea", { que: "pagados" });
+  for (const p of lista || []) {
+    for (const [cliente, numero] of Object.entries(p.clientes)) {
+      const { visto } = await cajaPedir(env, "cliente:" + cliente, "/ruben/visto");
+      const apagado = !visto || Date.now() - visto > (env.RUBEN_APAGON_MIN ? Number(env.RUBEN_APAGON_MIN) * 60e3 : APAGON), avisado = !!p.apagados[cliente];
+      if (apagado === avisado) continue;
+      const quien = `${p.negocio || "Un cliente del Plan"} (+${numero}, ${p.codigo})`;
+      const hace = visto ? Math.round((Date.now() - visto) / 60e3) : 0;
+      await avisarJP(env, apagado
+        ? `el computador de ${quien} no se conecta ${visto ? `hace ${hace < 120 ? hace + " min" : Math.round(hace / 60) + " h"}` : "desde que se instaló"}. Puede estar apagado, dormido o sin internet.`
+        : `el computador de ${quien} volvió ✓`);
+      await cajaPedir(env, "ruben", "/ruben/linea", { que: "apagado", codigo: p.codigo, cliente, valor: apagado });
+    }
+  }
 }
 
 async function stripeFirma(env, cuerpo, cabecera) {  // Stripe-Signature: t=<segundos>,v1=<hmac>[,v1=…]; 5 minutos de margen
@@ -529,7 +605,17 @@ async function stripe(request, env) {
       de: String((o.customer_details && o.customer_details.phone) || "").replace(/\D/g, ""),
       negocio: campo("negocio").slice(0, 80), ig: limpiarIg(campo("instagram")) });
   } else if (ev.type === "customer.subscription.deleted") {
-    await cajaPedir(env, "ruben", "/ruben/linea", { que: "cancelar", sub: o.id });
+    const p = await cajaPedir(env, "ruben", "/ruben/linea", { que: "cancelar", sub: o.id });
+    if (!p.ok || p.ya) return json({ ok: true });  // no era del Plan Rubén, o Stripe repite el aviso: se devuelve y se avisa una vez
+    let dev = { monto: 0 }, error = "";
+    try { dev = await devolver(env, o); } catch (x) { error = String(x && x.message); }
+    await cajaPedir(env, "ruben", "/ruben/linea", { que: "reembolso", sub: o.id, reembolso: { ...dev, error, en: Date.now() } });
+    const quien = `${p.negocio || "Un cliente"} (${(p.numeros || []).map((n) => "+" + n).join(", ") || "sin número"})`;
+    if (error) await avisarJP(env, `${quien} canceló el Plan Rubén y NO pude devolverle solo (${error}). Devuélvele a mano lo que no usó, en Stripe.`);
+    else await avisarJP(env, `${quien} canceló el Plan Rubén. ${dev.monto ? "Le devolví " + usd(dev.monto) + " (" + dev.dias + " días sin usar)." : "No quedaba nada por devolver."}`);
+    for (const n of p.numeros || []) await decir(env, n, "Cancelé tu Plan Rubén." + (dev.monto
+      ? ` Te devolví ${usd(dev.monto)}, lo que no usaste de este mes; llega a tu tarjeta en 5 a 10 días hábiles.` : "") +
+      " Desde ahora te contesto con los pasos de tu misión. Si vuelves, es en " + PLAN_URL);
   }
   return json({ ok: true });
 }
@@ -560,8 +646,15 @@ async function entrar(request, env, url) {
     const mision = misionDe(r, r.dueno);
     const lista = MISIONES(r.ig).map((x) => ({ ...x, hecha: x.id === "video" ? !!r.video : x.id === "computador" ? r.dueno : false }));
     return jsonCors({ numero: "+" + r.de.slice(0, -4).replace(/\d/g, (c, i) => (i < 3 ? c : "•")) + r.de.slice(-4),
-      ig: r.ig || "", plan: r.pago ? { negocio: r.negocio || "", desde: r.desde } : null, pagar: "https://buy.stripe.com/5kQ28s6CJ9b6aQg03QaVa03",
+      ig: r.ig || "", plan: r.pago ? { negocio: r.negocio || "", desde: r.desde, cancelable: !!env.STRIPE_KEY } : null, pagar: "https://buy.stripe.com/5kQ28s6CJ9b6aQg03QaVa03",
       wa: env.ELTALLER_WA, actual: mision || "semana", misiones: lista });
+  }
+  if (p === "/plan/cancelar" && request.method === "POST") {  // desde su hoja: cancela ya; el webhook devuelve lo que no usó
+    const pl = th ? await cajaPedir(env, "ruben", "/ruben/linea", { que: "mi_plan", th }) : {};
+    if (!pl.sub) return jsonCors({ error: "No encuentro tu plan." }, 404);
+    try { await stripeApi(env, "DELETE", "subscriptions/" + encodeURIComponent(pl.sub)); }
+    catch (x) { return jsonCors({ error: "No pude cancelarlo: " + (x && x.message) + ". Escríbele a JP." }, 502); }
+    return jsonCors({ ok: true });
   }
   if (p === "/salir" && request.method === "POST") {
     if (th) await cajaPedir(env, "ruben", "/ruben/linea", { que: "salir", th });
@@ -601,7 +694,14 @@ async function ruben(request, env, url) {
       await cajaPedir(env, "cliente:" + cliente, "/guardar", { ruben: true, cuenta: cuenta ? cuenta.id : "" });
       // si el código de instalación se lo mandó Rubén por WhatsApp, ese teléfono ya probó que es suyo: queda atado sin código de pareo
       const dueno = (cuenta && cuenta.telefono) || "";
-      if (dueno) await cajaPedir(env, "ruben", "/ruben/atar", { de: dueno, cliente });
+      if (dueno) {
+        const a = await cajaPedir(env, "ruben", "/ruben/atar", { de: dueno, cliente });
+        if (a.video) {  // su video de la misión 1, mandado antes de tener computador
+          const n = String(dueno).replace(/\D/g, ""), v = videoMision(env, n, a.video);
+          await cajaPedir(env, "cliente:" + cliente, "/ruben/meter", { aviso: { object: "whatsapp_business_account", entry: [v.entrada] },
+            ids: v.ids, duenos: [n], leads: [], limite: 864e5 });
+        }
+      }
       // el computador que se instala con la cuenta de El Taller pasa a ser el de El Taller: le llegan los que escriben sin ser dueños
       if (env.RUBEN_CUENTA_PROPIA && cuenta && cuenta.id === env.RUBEN_CUENTA_PROPIA && dueno) await cajaPedir(env, "ruben", "/ruben/propio", { cliente });
       return json({ cliente, clave, phone_number_id: env.RUBEN_PNID, numero: env.ELTALLER_WA ? "+" + env.ELTALLER_WA : "", nombre: "Rubén", dueno });
@@ -815,7 +915,7 @@ export default class Reparto extends WorkerEntrypoint {
     const env = this.env, ctx = this.ctx, url = new URL(request.url), p = url.pathname;
     if (p === "/telegram") return telegram(request, env, ctx);
     if (p === "/stripe") return stripe(request, env);
-    if (p === "/entrar" || p === "/entrar/estado" || p === "/yo" || p === "/salir") return entrar(request, env, url);
+    if (p === "/entrar" || p === "/entrar/estado" || p === "/yo" || p === "/salir" || p === "/plan/cancelar") return entrar(request, env, url);
     if (p === "/relay") return relay(request, env, url, ctx);
     if (p.startsWith("/ruben/")) return ruben(request, env, url);
     if (p === "/direccion") return direccion(request, env);
@@ -831,7 +931,15 @@ export default class Reparto extends WorkerEntrypoint {
 
 // ───────── la caja: un Durable Object por sesión y por cliente (datos + cola de avisos) ─────────
 export class Caja {
-  constructor(state) { this.state = state; this.esperando = []; }
+  constructor(state, env) { this.state = state; this.env = env; this.esperando = []; }
+  // vigilar cada 10 min con una alarma de la caja "ruben" (la cuenta gratis de Cloudflare ya usa sus 5 crons): se arma con el
+  // primer pago y se vuelve a armar mientras haya planes vivos.
+  async alarm() {
+    try { await vigilar(this.env); } catch (x) { console.log("vigilar", x && x.message); }
+    for (const [, p] of await this.state.storage.list({ prefix: "pcod:" })) {
+      if (p.estado !== "cancelado") return this.state.storage.setAlarm(Date.now() + vigilarCada(this.env));
+    }
+  }
   async meter(aviso) {
     const st = this.state.storage;
     const seq = ((await st.get("seq")) || 0) + 1;
@@ -906,6 +1014,12 @@ export class Caja {
     return { error: "no existe" };
   }
   // Entrar con WhatsApp, la línea y el Plan, en la caja "ruben" (ver esa sección arriba). Stripe reintenta: cada sesión entra una vez.
+  async videoPendiente(de) {  // el video de la misión 1 de ese número, si todavía no se lo pasamos a su computador
+    const x = await this.state.storage.get("per:" + de);
+    if (!x || !x.video_msg || x.video_dado) return null;
+    await this.state.storage.put("per:" + de, { ...x, video_dado: Date.now() });
+    return x.video_msg;
+  }
   async linea(d) {
     const st = this.state.storage, ya = Date.now();
     const plan = async (de) => { const c = de && (await st.get("plan:" + de)); const p = c && (await st.get("pcod:" + c)); return p && p.estado !== "cancelado" ? p : null; };
@@ -936,7 +1050,10 @@ export class Caja {
       await st.put({ ["ent:" + d.codigo]: { ...e, token }, ["ses:" + th]: { de: d.de, vence: ya + 30 * 864e5 }, ["sesd:" + d.de]: [...sesd, th] });
       if (d.ig || e.ig) await ponerPer(d.de, { ig: d.ig || e.ig });
       const pc = e.pago && (await st.get("pses:" + e.pago));
-      if (pc) await st.put("plan:" + d.de, pc);  // vino de pagar: su plan queda con este número aunque haya dado otro en Stripe
+      if (pc) {  // vino de pagar: su plan queda con este número aunque haya dado otro en Stripe
+        const p = await st.get("pcod:" + pc);
+        await st.put({ ["plan:" + d.de]: pc, ["pcod:" + pc]: { ...p, numeros: [...new Set([...(p.numeros || []), d.de])] } });
+      }
       const conPlan = !!(await plan(d.de));
       if (conPlan) await ponerPer(d.de, { saludado: true });  // su respuesta al login es su bienvenida al plan
       return { ok: true, plan: conPlan };
@@ -952,7 +1069,7 @@ export class Caja {
       return { de, ig: x.ig || (p && p.ig) || "", video: !!x.video, saludado: !!x.saludado, avisado: x.avisado || 0,
         dueno: !!(await st.get("de:" + de)), pago: !!p, negocio: (p && p.negocio) || "", desde: (p && p.desde) || 0 };
     }
-    if (d.que === "video") { await ponerPer(d.de, { video: d.id, video_en: ya }); return { ok: true }; }
+    if (d.que === "video") { await ponerPer(d.de, { video: d.msg.id, video_msg: d.msg, video_en: ya }); return { ok: true }; }
     if (d.que === "saludado" || d.que === "avisado") { await ponerPer(d.de, { [d.que]: d.que === "avisado" ? ya : true }); return { ok: true }; }
     if (d.que === "salir") { await st.delete("ses:" + d.th); return { ok: true }; }
     if (d.que === "salir_todo") {
@@ -964,15 +1081,47 @@ export class Caja {
       if (await st.get("pses:" + d.sesion)) return { ok: true };
       let codigo;
       do codigo = "PLAN-" + letras(4); while (await st.get("pcod:" + codigo));
-      await st.put({ ["pcod:" + codigo]: { codigo, negocio: d.negocio, ig: d.ig, de: d.de, sesion: d.sesion, sub: d.sub, desde: ya, estado: "pagado" },
+      await st.put({ ["pcod:" + codigo]: { codigo, negocio: d.negocio, ig: d.ig, de: d.de, numeros: d.de ? [d.de] : [], sesion: d.sesion, sub: d.sub,
+        desde: ya, estado: "pagado" },
         ["pses:" + d.sesion]: codigo, ...(d.sub ? { ["psub:" + d.sub]: codigo } : {}), ...(d.de ? { ["plan:" + d.de]: codigo } : {}) });
       if (d.de && d.ig && !(await per(d.de)).ig) await ponerPer(d.de, { ig: d.ig });
+      if (!(await st.getAlarm())) await st.setAlarm(ya + vigilarCada(this.env));  // empieza a vigilar (alarm)
       return { ok: true, codigo };
     }
     if (d.que === "cancelar") {
       const c = await st.get("psub:" + d.sub), p = c && (await st.get("pcod:" + c));
-      if (p) await st.put("pcod:" + c, { ...p, estado: "cancelado", hasta: ya });
+      if (!p) return { ok: false };
+      if (p.estado !== "cancelado") await st.put("pcod:" + c, { ...p, estado: "cancelado", hasta: ya });
+      return { ok: true, ya: p.estado === "cancelado", negocio: p.negocio, numeros: p.numeros || (p.de ? [p.de] : []) };
+    }
+    if (d.que === "reembolso") {
+      const c = await st.get("psub:" + d.sub), p = c && (await st.get("pcod:" + c));
+      if (p) await st.put("pcod:" + c, { ...p, reembolso: d.reembolso });
       return { ok: !!p };
+    }
+    if (d.que === "mi_plan") {  // el plan de quien tiene esta sesión (para cancelarlo desde su hoja)
+      const s = await st.get("ses:" + d.th), p = s && ya < s.vence && (await plan(s.de));
+      return p ? { sub: p.sub, codigo: p.codigo } : {};
+    }
+    if (d.que === "pagados") {  // los planes vivos y los computadores de sus números (lo que vigila la alarma)
+      const lista = [];
+      for (const [, p] of await st.list({ prefix: "pcod:" })) {
+        if (p.estado === "cancelado") continue;
+        const numeros = p.numeros || (p.de ? [p.de] : []), clientes = {};
+        for (const n of numeros) { const c = await st.get("de:" + n); if (c) clientes[c] = n; }
+        lista.push({ codigo: p.codigo, negocio: p.negocio, clientes, apagados: p.apagados || {} });
+      }
+      return { lista };
+    }
+    if (d.que === "apagado") {  // marca (o desmarca) el aviso de apagón de un computador de ese plan: un aviso por apagón
+      const p = await st.get("pcod:" + d.codigo);
+      if (p) await st.put("pcod:" + d.codigo, { ...p, apagados: { ...(p.apagados || {}), [d.cliente]: d.valor || undefined } });
+      return { ok: true };
+    }
+    if (d.que === "jp") {  // los números dueños del computador de El Taller: a ellos van los avisos de El Taller
+      const propio = (await st.get("propio")) || d.propio || "", out = [];
+      if (propio) for (const [k, v] of await st.list({ prefix: "de:" })) if (v === propio) out.push(k.slice(3));
+      return { numeros: out };
     }
     return { error: "no existe" };
   }
@@ -994,7 +1143,7 @@ export class Caja {
       if (k && Date.now() < k.vence) {  // manda el código de un computador: desde ahora es su dueño (sirve una vez)
         await st.delete(["cod:" + codigo, "codc:" + k.c]);
         await st.put("de:" + de, k.c);
-        return Response.json({ cliente: k.c, atado: true, propio: (await st.get("propio")) || "" });
+        return Response.json({ cliente: k.c, atado: true, propio: (await st.get("propio")) || "", video: await this.videoPendiente(de) });
       }
       return Response.json({ cliente: (await st.get("de:" + de)) || "", propio: (await st.get("propio")) || "" });
     }
@@ -1024,7 +1173,7 @@ export class Caja {
     if (url.pathname === "/ruben/atar") {  // el teléfono que recibió el código de instalación: dueño de ese computador
       const { de, cliente } = await request.json();
       await st.put("de:" + de, cliente);
-      return Response.json({ ok: true });
+      return Response.json({ ok: true, video: await this.videoPendiente(String(de).replace(/\D/g, "")) });
     }
     if (url.pathname === "/ruben/codigo") {
       const { codigo, cliente } = await request.json();
@@ -1058,6 +1207,7 @@ export class Caja {
       return Response.json({ ok: true, seq, visto, avisar });
     }
     if (url.pathname === "/ruben/linea") return Response.json(await this.linea(await request.json()));
+    if (url.pathname === "/ruben/visto") return Response.json({ visto: (await st.get("visto")) || 0 });
     if (url.pathname === "/ruben/lead") {  // ¿este número le escribió en las últimas 24 h?
       const { de } = await request.json();
       const t = ((await st.get("leads")) || {})[de];

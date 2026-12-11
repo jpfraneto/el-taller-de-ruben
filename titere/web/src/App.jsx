@@ -60,8 +60,16 @@ function Entrar({ alEntrar, alCerrar }) {
   );
 }
 
-function Hoja({ yo, salir, instalar }) {
+function Hoja({ yo, token, salir, instalar }) {
   const n = yo.misiones.findIndex((x) => x.id === yo.actual), m = yo.misiones[n];
+  const [cancelar, setCancelar] = useState("");  // "" · "seguro" · "enviando" · "listo" · un error
+  async function cancelarPlan() {
+    setCancelar("enviando");
+    try {
+      const r = await (await fetch(REPARTO + "/plan/cancelar", { method: "POST", headers: { authorization: "Bearer " + token } })).json();
+      setCancelar(r.ok ? "listo" : r.error || "No pude cancelarlo. Escríbele a JP.");
+    } catch { setCancelar("No pude cancelarlo. Escríbele a JP."); }
+  }
   return (
     <section className="linea panel-ruben hoja" aria-label="Tus misiones">
       <p className="quien">{yo.numero}{yo.ig ? " · @" + yo.ig : ""}{yo.plan ? <b> · Plan Rubén ✓</b> : null} <button className="mas" onClick={salir}>salir</button></p>
@@ -72,6 +80,11 @@ function Hoja({ yo, salir, instalar }) {
       {m.id === "computador" ? instalar
         : <a className="boton" href={wa(yo.wa)} target="_blank" rel="noopener">{m.id === "video" ? "Mandar mi video a Rubén" : "Hablarle a Rubén"}</a>}
       {!yo.plan && <small>Sin plan, Rubén te contesta con pasos fijos. Con el Plan Rubén te contesta con inteligencia. <a href={yo.pagar}>Pagar 88 USD</a></small>}
+      {yo.plan?.cancelable && (cancelar === "listo" ? <small>Cancelado. Te devolvemos lo que no usaste de este mes: llega a tu tarjeta en 5 a 10 días hábiles.</small>
+        : cancelar === "seguro" ? <small>¿Cancelar tu Plan Rubén? Te devolvemos lo que no usaste, proporcional. <button className="mas" onClick={cancelarPlan}>sí, cancelar</button> · <button className="mas" onClick={() => setCancelar("")}>no</button></small>
+        : cancelar === "enviando" ? <small>Cancelando…</small>
+        : cancelar ? <small>{cancelar}</small>
+        : <button className="mas" onClick={() => setCancelar("seguro")}>cancelar plan</button>)}
     </section>
   );
 }
@@ -171,7 +184,7 @@ export default function App() {
           {!yo && !entrando && <button className="entrar" onClick={() => setEntrando(true)}>entrar</button>}
           <h1>{yo ? "tus misiones" : entrando ? (PAGO ? "bienvenido al plan" : "entra con whatsapp") : "crea a tu rubén"}</h1>
           <div />
-          {yo ? <Hoja yo={yo} salir={salir} instalar={instalar} />
+          {yo ? <Hoja yo={yo} token={token} salir={salir} instalar={instalar} />
             : entrando ? <Entrar alEntrar={entro} alCerrar={() => setEntrando(false)} />
             : instalar}
           <a className="bajar" href="#precio">cuánto cuesta ↓</a>

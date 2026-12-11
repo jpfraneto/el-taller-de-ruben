@@ -3,7 +3,8 @@
   // Deploy: cd reparto && npx wrangler deploy.
   // Secretos: META_APP_SECRET (conectar, la app "El Taller Con JP"), RUBEN_WA_TOKEN (usuario del sistema con
   //   whatsapp_business_messaging; los computadores nunca lo tienen), RUBEN_TG_TOKEN (@elgalponderubenbot), RUBEN_TG_SECRETO,
-//   STRIPE_WEBHOOK_SECRET (el webhook de Stripe de Anky, Inc. → POST /stripe).
+//   STRIPE_WEBHOOK_SECRET (el webhook de Stripe de Anky, Inc. → POST /stripe), STRIPE_KEY (llave restringida de Anky, Inc.:
+//   Subscriptions y Refunds en escritura, Charges en lectura; cancelar desde la hoja y devolver lo que no usó).
   "name": "ruben",
   "main": "src/worker.js",
   "compatibility_date": "2026-08-18",
