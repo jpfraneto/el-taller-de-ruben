@@ -18,8 +18,8 @@
 //   RPC  texto(de, texto, preview)   un texto de Rubén a un número (la bienvenida que manda el espacio de El Taller)
 // Rubén (el WhatsApp de El Taller, un número para todos los dueños): ver "Rubén" más abajo.
 //
-// El Plan Rubén (lo que pasa después de pagar en turuben.cl): ver «El Plan Rubén» más abajo.
-//   POST /stripe   GET /pago?s=<sesión>
+// Entrar con WhatsApp, la línea de misiones y el Plan Rubén (turuben.cl): ver esa sección más abajo.
+//   POST /entrar  GET /entrar/estado  GET /yo  POST /salir  POST /stripe
 // Secretos del Worker: META_APP_SECRET (conectar), RUBEN_WA_TOKEN, RUBEN_TG_TOKEN, RUBEN_TG_SECRETO, STRIPE_WEBHOOK_SECRET. Nada de tokens de clientes
 // queda guardado aquí más allá de lo que tarda el dueño en recogerlos (la sesión vive 30 minutos y se borra al recoger).
 import { WorkerEntrypoint } from "cloudflare:workers";
@@ -299,14 +299,7 @@ async function rubenRepartir(env, rub, e, ch, m, canal) {
   const texto = ((m.text && m.text.body) || "").replace(/\s+/g, "").toUpperCase();
   const pareo = CODIGO_PAREO.test(texto);
   const r = await cajaPedir(env, "ruben", "/ruben/ruta", { de, canal, codigo: pareo ? texto : "" });
-  const pl = pareo ? {} : await planPaso(env, de, m);
-  // La línea del Plan: quien todavía no tiene computador no sale de ella (su mensaje no va a ningún computador). Un dueño
-  // recibe la misión igual, pero lo que le pide a su Rubén le sigue llegando (menos su «ya pagué»).
-  if (pl.paso === "meta" || (pl.paso === "esperando_meta" && !r.cliente)) {
-    await rubenTexto(env, de, pl.paso === "meta" ? PLAN_META(pl.negocio) : PLAN_FALTA_META).catch((x) => console.log("plan", x && x.message));
-    if (!r.cliente || pl.hola) return;
-  }
-  if (pl.paso === "meta_ok" && !r.cliente) await rubenTexto(env, de, PLAN_COMPUTADOR).catch((x) => console.log("plan", x && x.message));
+  if (!pareo && (await lineaRuben(env, de, m, r))) return;  // lo contestó la línea (login, misión, heurística): a ningún computador
   const cliente = r.cliente || r.propio || env.RUBEN_CLIENTE_PROPIO || "";
   if (!cliente) return;
   const v = ch.value || {};
@@ -436,32 +429,80 @@ async function tgArchivo(env, chat, datos, mime, nombre) {
   return { messages: [{ id: `tg:${chat}:${m.message_id}` }] };
 }
 
-// ───────── El Plan Rubén (2026-12-11): después de pagar, una línea recta ─────────
-// Stripe (Anky, Inc.) avisa aquí cuando alguien paga el link del Plan Rubén (STRIPE_PLAN_LINK). Desde ahí Rubén lo lleva
-// por pasos fijos, con las mismas palabras para todos (nada lo interpreta una IA):
-//   1. Stripe lo devuelve a turuben.cl/?pago=<sesión>: un solo botón, abrir WhatsApp con Rubén (el texto ya escrito, con su PLAN-XXXX).
-//   2. Al escribirle, Rubén le manda la misión 1: su meta en un audio de un minuto (PLAN_META).
-//   3. Su audio es la prueba: la meta queda anotada y el audio sigue a su computador, que la toma (>> META, maestro.md) y le
-//      propone la misión de la semana. Si todavía no tiene computador, el audio llega al de El Taller y Rubén le manda la
-//      misión 2: dejar a su Rubén vivo en su computador (PLAN_COMPUTADOR).
-//   POST /stripe            el webhook de Stripe (cabecera Stripe-Signature; secreto STRIPE_WEBHOOK_SECRET)
-//   GET  /pago?s=<sesión>   para turuben.cl: {listo, codigo, negocio, wa} (listo: false mientras Stripe no avisa)
-// En la caja "ruben": pcod:<código> el plan {codigo, negocio, de, sesion, sub, desde, estado: pagado|meta_pedida|meta_ok|
-// cancelado}, y quién lo encuentra: plan:<número>, pses:<sesión>, psub:<suscripción> → código.
-const PLAN_CODIGO = /PLAN-[A-Z0-9]{4}/;
-const PLAN_META = (negocio) => `Bienvenido al Plan Rubén${negocio ? ", " + negocio : ""} ✓\n\n` +
-  "Tu primera misión: ¿Qué quieres que pase en tu negocio en los próximos 30 días? Mándame un audio de un minuto.";
-const PLAN_FALTA_META = "Para seguir, tu primera misión: ¿Qué quieres que pase en tu negocio en los próximos 30 días? Mándame un audio de un minuto.";
-const PLAN_COMPUTADOR = "Tu meta quedó anotada ✓\n\nTu segunda misión: dejar a tu Rubén vivo en tu computador, para que trabaje en tu meta " +
-  "todos los días. Abre turuben.cl en tu computador (no en el teléfono) y pega la línea que aparece. Son unos 10 minutos.";
+// ───────── Entrar con WhatsApp, la línea de misiones y el Plan Rubén (2026-12-11) ─────────
+// Cualquiera entra a turuben.cl con su WhatsApp: la página le da un código (RUBEN-XXXXXX) y un botón que abre WhatsApp con el
+// texto ya escrito. Al mandarlo, Meta firma quién escribe (m.from): ese es el login, sin contraseña. La respuesta de Rubén es
+// la confirmación y su misión de ahora. Desde ahí, según quién es:
+//   - dueño de un computador: todo va a su Rubén, como siempre.
+//   - con el Plan Rubén (pagó en Stripe): inteligencia. Lo suyo va al Rubén de El Taller (su IA) mientras no tenga el suyo.
+//   - sin plan: heurística. Rubén le contesta con pasos fijos (su misión y el Plan) y nada llega a ningún computador.
+// Las misiones de la línea son iguales para todos y las cierra su prueba, no una IA:
+//   1. video: un video hablando de su negocio (@su Instagram, si lo dio). El video que manda es la prueba.
+//   2. computador: su Rubén vivo en su computador (se cumple cuando su teléfono queda dueño de uno: de:<número>).
+//   3. semana: desde ahí se las propone su Rubén (su mundo, maestro.md).
+//   POST /entrar {pago?}            → {codigo, s, negocio}   un login (10 min); pago: la sesión de Stripe que lo trajo. El @ de su
+//                                   negocio viaja en el mismo mensaje («Entrar a Rubén: RUBEN-XXXXXX · @su_negocio»)
+//   GET  /entrar/estado?s=          → {listo, token?}   el token (30 días) se entrega una sola vez
+//   GET  /yo     (Bearer <token>)   → su hoja: número, plan, misiones
+//   POST /salir  (Bearer <token>)   cierra esa sesión. Por WhatsApp, «SALIR» cierra todas las de ese número.
+//   POST /stripe                    el webhook de Stripe (Stripe-Signature; secreto STRIPE_WEBHOOK_SECRET; link STRIPE_PLAN_LINK)
+// En la caja "ruben": ent:<código> {sh, vence, ig, pago, token?} y ents:<sha(s)> → código · ses:<sha(token)> {de, vence} ·
+// sesd:<número> sus sesiones · per:<número> {ig, video, saludado, avisado} · pcod:<PLAN-XXXX> el plan {negocio, ig, de, sesion,
+// sub, estado: pagado|cancelado} y plan:<número>, pses:<sesión>, psub:<suscripción> → su código.
+const LOGIN = /RUBEN-[A-HJ-NP-Z2-9]{6}/;
+const PLAN_URL = "https://turuben.cl/#precio";
+const MISIONES = (ig) => [
+  { id: "video", t: "Tu negocio en video", d: `Grábate un video de un minuto hablando de tu negocio${ig ? ", @" + ig : ""}, y mándaselo a Rubén por WhatsApp.` },
+  { id: "computador", t: "Rubén vivo en tu computador", d: "Pega la línea en el Terminal de tu computador. Son unos 10 minutos." },
+  { id: "semana", t: "Tu misión de la semana", d: "Desde aquí te las propone tu Rubén, una a la vez, para hacer crecer tu negocio." },
+];
+const MISION_TEXTO = {
+  video: (ig) => `Tu misión de ahora: grábate un video de un minuto hablando de tu negocio${ig ? ", @" + ig : ""}, y mándamelo aquí.`,
+  computador: () => "Tu misión de ahora: dejar a tu Rubén vivo en tu computador, para que trabaje en tu negocio todos los días. " +
+    "Abre turuben.cl en tu computador, entra con tu WhatsApp y pega la línea que aparece. Son unos 10 minutos.",
+};
+const INVITA = "Por ahora te contesto con estos pasos. Con el Plan Rubén (88 USD al mes) te contesto con inteligencia, todo lo que me mandes: " + PLAN_URL;
+const misionDe = (p, dueno) => (!p.video ? "video" : !dueno ? "computador" : "");
+const decir = (env, de, t) => rubenTexto(env, de, t).catch((x) => console.log("linea", x && x.message));
 
-// ¿Qué le toca a este número en la línea del plan? La prueba de la misión 1 es un audio (la misión lo pide así).
-// hola: su «ya pagué» (el texto que dejó escrito turuben.cl, o algo corto).
-async function planPaso(env, de, m) {
-  const crudo = ((m.text && m.text.body) || "").toUpperCase();
-  const codigo = (crudo.match(PLAN_CODIGO) || [""])[0];
-  const r = await cajaPedir(env, "ruben", "/ruben/plan", { que: "paso", de, codigo, meta: m.type === "audio" ? m.id : "" });
-  return { ...r, hola: !!codigo || (m.type === "text" && crudo.trim().length < 25) };
+// Un mensaje de alguien: ¿lo contesta la línea? true = ya está contestado y no va a ningún computador.
+async function lineaRuben(env, de, m, r) {
+  const T = ((m.text && m.text.body) || "").toUpperCase();
+  const pedir = (d) => cajaPedir(env, "ruben", "/ruben/linea", { de, ...d });
+  if (/^\s*SALIR\s*$/.test(T)) {
+    await pedir({ que: "salir_todo" });
+    await decir(env, de, "Listo: cerré todas tus sesiones de turuben.cl.");
+    return true;
+  }
+  const login = (T.match(LOGIN) || [""])[0];
+  const arroba = login && ((m.text.body || "").match(/@([A-Za-z0-9._]{1,30})/) || [])[1];  // el @ de su negocio, si lo escribió en la página
+  const u = login ? await pedir({ que: "usar", codigo: login, ig: limpiarIg(arroba) }) : {};
+  const p = await pedir({ que: "ver" });
+  const dueno = !!r.cliente, mision = misionDe(p, dueno);
+  const ahora = mision ? MISION_TEXTO[mision](p.ig) : "Tu Rubén vive en tu computador: háblale aquí mismo.";
+  if (login) {
+    const cab = !u.ok ? "Ese código venció o ya se usó. En turuben.cl toca «Entrar con WhatsApp» otra vez."
+      : u.plan ? `Bienvenido al Plan Rubén${p.negocio ? ", " + p.negocio : ""} ✓ Ya entraste a turuben.cl.` : "Entraste a turuben.cl ✓";
+    await decir(env, de, cab + (u.ok ? "\n\n" + ahora + "\n\nSi alguien te pidió mandar ese código, no fuiste tú quien entró: escribe SALIR y cierro esa sesión." : ""));
+    return true;
+  }
+  if (dueno) return false;  // a su Rubén, como siempre
+  if (mision === "video" && m.type === "video") {
+    await pedir({ que: "video", id: m.id });
+    await decir(env, de, "Tu video quedó ✓\n\n" + MISION_TEXTO.computador());
+    return !p.pago;  // con el plan, su video sigue a la IA de El Taller (lo mira y le contesta)
+  }
+  if (p.pago) {
+    if (p.saludado) return false;  // inteligencia
+    await pedir({ que: "saludado" });
+    await decir(env, de, `Bienvenido al Plan Rubén${p.negocio ? ", " + p.negocio : ""} ✓\n\n` + ahora);
+    return true;
+  }
+  if (Date.now() - (p.avisado || 0) > 10 * 60e3) {  // heurística: su misión y el plan, a lo más cada 10 minutos
+    await pedir({ que: "avisado" });
+    await decir(env, de, ahora + "\n\n" + INVITA);
+  }
+  return true;
 }
 
 async function stripeFirma(env, cuerpo, cabecera) {  // Stripe-Signature: t=<segundos>,v1=<hmac>[,v1=…]; 5 minutos de margen
@@ -474,28 +515,59 @@ async function stripeFirma(env, cuerpo, cabecera) {  // Stripe-Signature: t=<seg
   return false;
 }
 
+const limpiarIg = (x) => String(x || "").trim().replace(/^@+/, "").replace(/^https?:\/\/(www\.)?instagram\.com\//i, "").replace(/[/?#].*$/, "")
+  .toLowerCase().replace(/[^a-z0-9._]/g, "").slice(0, 30);
+
 async function stripe(request, env) {
   if (request.method !== "POST" || !env.STRIPE_WEBHOOK_SECRET) return new Response("no", { status: 404 });
   const cuerpo = await request.text();
   if (!(await stripeFirma(env, cuerpo, request.headers.get("stripe-signature") || ""))) return new Response("firma", { status: 400 });
   const ev = JSON.parse(cuerpo), o = (ev.data && ev.data.object) || {};
   if (ev.type === "checkout.session.completed" && o.payment_link === env.STRIPE_PLAN_LINK && o.payment_status === "paid") {
-    const campo = (o.custom_fields || []).find((f) => f.key === "negocio");
-    await cajaPedir(env, "ruben", "/ruben/plan", { que: "pago", sesion: o.id, sub: o.subscription || "",
+    const campo = (k) => { const f = (o.custom_fields || []).find((x) => x.key === k); return String((f && f.text && f.text.value) || "").trim(); };
+    await cajaPedir(env, "ruben", "/ruben/linea", { que: "pago", sesion: o.id, sub: o.subscription || "",
       de: String((o.customer_details && o.customer_details.phone) || "").replace(/\D/g, ""),
-      negocio: String((campo && campo.text && campo.text.value) || "").trim().slice(0, 80) });
+      negocio: campo("negocio").slice(0, 80), ig: limpiarIg(campo("instagram")) });
   } else if (ev.type === "customer.subscription.deleted") {
-    await cajaPedir(env, "ruben", "/ruben/plan", { que: "cancelar", sub: o.id });
+    await cajaPedir(env, "ruben", "/ruben/linea", { que: "cancelar", sub: o.id });
   }
   return json({ ok: true });
 }
 
-async function pago(env, url) {
-  const s = url.searchParams.get("s") || "";
-  const h = { "access-control-allow-origin": "*", "cache-control": "no-store" };
-  if (!/^cs_(live|test)_[A-Za-z0-9]{10,200}$/.test(s)) return Response.json({ error: "sesión" }, { status: 400, headers: h });
-  const p = await cajaPedir(env, "ruben", "/ruben/plan", { que: "sesion", sesion: s });
-  return Response.json(p.codigo ? { listo: true, codigo: p.codigo, negocio: p.negocio, wa: env.ELTALLER_WA } : { listo: false, wa: env.ELTALLER_WA }, { headers: h });
+// turuben.cl (otro origen): sin cookies, con el token en el header
+const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, OPTIONS", "cache-control": "no-store" };
+const jsonCors = (d, status = 200) => Response.json(d, { status, headers: CORS });
+async function entrar(request, env, url) {
+  const p = url.pathname;
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  const th = token ? await sha256hex(token) : "";
+  if (p === "/entrar" && request.method === "POST") {
+    const d = await request.json().catch(() => ({}));
+    const s = azar(24);
+    const pago = /^cs_(live|test)_[A-Za-z0-9]{10,200}$/.test(d.pago || "") ? d.pago : "";
+    const r = await cajaPedir(env, "ruben", "/ruben/linea", { que: "nuevo", sh: await sha256hex(s), ig: limpiarIg(d.ig), pago });
+    return jsonCors({ codigo: r.codigo, s, wa: env.ELTALLER_WA, negocio: r.negocio || "" });
+  }
+  if (p === "/entrar/estado") {
+    const s = url.searchParams.get("s") || "";
+    if (!valido(s)) return jsonCors({ error: "s" }, 400);
+    return jsonCors(await cajaPedir(env, "ruben", "/ruben/linea", { que: "estado", sh: await sha256hex(s) }));
+  }
+  if (p === "/yo") {
+    const r = th ? await cajaPedir(env, "ruben", "/ruben/linea", { que: "yo", th }) : {};
+    if (!r.de) return jsonCors({ error: "sesión" }, 401);
+    const mision = misionDe(r, r.dueno);
+    const lista = MISIONES(r.ig).map((x) => ({ ...x, hecha: x.id === "video" ? !!r.video : x.id === "computador" ? r.dueno : false }));
+    return jsonCors({ numero: "+" + r.de.slice(0, -4).replace(/\d/g, (c, i) => (i < 3 ? c : "•")) + r.de.slice(-4),
+      ig: r.ig || "", plan: r.pago ? { negocio: r.negocio || "", desde: r.desde } : null, pagar: "https://buy.stripe.com/5kQ28s6CJ9b6aQg03QaVa03",
+      wa: env.ELTALLER_WA, actual: mision || "semana", misiones: lista });
+  }
+  if (p === "/salir" && request.method === "POST") {
+    if (th) await cajaPedir(env, "ruben", "/ruben/linea", { que: "salir", th });
+    return jsonCors({ ok: true });
+  }
+  return jsonCors({ error: "no existe" }, 404);
 }
 
 async function ruben(request, env, url) {
@@ -743,7 +815,7 @@ export default class Reparto extends WorkerEntrypoint {
     const env = this.env, ctx = this.ctx, url = new URL(request.url), p = url.pathname;
     if (p === "/telegram") return telegram(request, env, ctx);
     if (p === "/stripe") return stripe(request, env);
-    if (p === "/pago") return pago(env, url);
+    if (p === "/entrar" || p === "/entrar/estado" || p === "/yo" || p === "/salir") return entrar(request, env, url);
     if (p === "/relay") return relay(request, env, url, ctx);
     if (p.startsWith("/ruben/")) return ruben(request, env, url);
     if (p === "/direccion") return direccion(request, env);
@@ -833,40 +905,74 @@ export class Caja {
     }
     return { error: "no existe" };
   }
-  // El Plan Rubén, en la caja "ruben" (ver «El Plan Rubén» arriba). Stripe reintenta sus avisos: cada sesión entra una vez.
-  async plan(d) {
-    const st = this.state.storage;
-    const leer = async (codigo) => (codigo && (await st.get("pcod:" + codigo))) || null;
+  // Entrar con WhatsApp, la línea y el Plan, en la caja "ruben" (ver esa sección arriba). Stripe reintenta: cada sesión entra una vez.
+  async linea(d) {
+    const st = this.state.storage, ya = Date.now();
+    const plan = async (de) => { const c = de && (await st.get("plan:" + de)); const p = c && (await st.get("pcod:" + c)); return p && p.estado !== "cancelado" ? p : null; };
+    const per = async (de) => (await st.get("per:" + de)) || {};
+    const ponerPer = async (de, x) => st.put("per:" + de, { ...(await per(de)), ...x });
+    const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", letras = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => abc[b % abc.length]).join("");
+    if (d.que === "nuevo") {
+      const viejos = await st.list({ prefix: "ent:", limit: 200 });  // los logins vencidos se van al crear uno nuevo
+      for (const [k, v] of viejos) if (ya > v.vence) await st.delete([k, "ents:" + v.sh]);
+      let codigo;
+      do codigo = "RUBEN-" + letras(6); while (await st.get("ent:" + codigo));
+      await st.put({ ["ent:" + codigo]: { sh: d.sh, vence: ya + 10 * 60e3, ig: d.ig || "", pago: d.pago || "" }, ["ents:" + d.sh]: codigo });
+      const pc = d.pago && (await st.get("pses:" + d.pago)), p = pc && (await st.get("pcod:" + pc));
+      return { codigo, negocio: (p && p.negocio) || "" };
+    }
+    if (d.que === "estado") {
+      const codigo = await st.get("ents:" + d.sh), e = codigo && (await st.get("ent:" + codigo));
+      if (!e || ya > e.vence + 5 * 60e3) return { listo: false, vencido: true };
+      if (!e.token) return { listo: false };
+      await st.delete(["ent:" + codigo, "ents:" + d.sh]);  // el token se entrega una vez
+      return { listo: true, token: e.token };
+    }
+    if (d.que === "usar") {  // su WhatsApp mandó el código: ese número es quien entra
+      const e = await st.get("ent:" + d.codigo);
+      if (!e || e.token || ya > e.vence) return { ok: false };
+      const token = azar(32), th = await sha256hex(token);
+      const sesd = ((await st.get("sesd:" + d.de)) || []).filter(Boolean).slice(-9);
+      await st.put({ ["ent:" + d.codigo]: { ...e, token }, ["ses:" + th]: { de: d.de, vence: ya + 30 * 864e5 }, ["sesd:" + d.de]: [...sesd, th] });
+      if (d.ig || e.ig) await ponerPer(d.de, { ig: d.ig || e.ig });
+      const pc = e.pago && (await st.get("pses:" + e.pago));
+      if (pc) await st.put("plan:" + d.de, pc);  // vino de pagar: su plan queda con este número aunque haya dado otro en Stripe
+      const conPlan = !!(await plan(d.de));
+      if (conPlan) await ponerPer(d.de, { saludado: true });  // su respuesta al login es su bienvenida al plan
+      return { ok: true, plan: conPlan };
+    }
+    if (d.que === "ver" || d.que === "yo") {
+      let de = d.de;
+      if (d.que === "yo") {
+        const s = await st.get("ses:" + d.th);
+        if (!s || ya > s.vence) return {};
+        de = s.de;
+      }
+      const x = await per(de), p = await plan(de);
+      return { de, ig: x.ig || (p && p.ig) || "", video: !!x.video, saludado: !!x.saludado, avisado: x.avisado || 0,
+        dueno: !!(await st.get("de:" + de)), pago: !!p, negocio: (p && p.negocio) || "", desde: (p && p.desde) || 0 };
+    }
+    if (d.que === "video") { await ponerPer(d.de, { video: d.id, video_en: ya }); return { ok: true }; }
+    if (d.que === "saludado" || d.que === "avisado") { await ponerPer(d.de, { [d.que]: d.que === "avisado" ? ya : true }); return { ok: true }; }
+    if (d.que === "salir") { await st.delete("ses:" + d.th); return { ok: true }; }
+    if (d.que === "salir_todo") {
+      const sesd = (await st.get("sesd:" + d.de)) || [];
+      await st.delete([...sesd.map((h) => "ses:" + h), "sesd:" + d.de]);
+      return { ok: true };
+    }
     if (d.que === "pago") {
       if (await st.get("pses:" + d.sesion)) return { ok: true };
-      const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
       let codigo;
-      do codigo = "PLAN-" + Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => abc[b % abc.length]).join("");
-      while (await st.get("pcod:" + codigo));
-      await st.put({ ["pcod:" + codigo]: { codigo, negocio: d.negocio, de: d.de, sesion: d.sesion, sub: d.sub, desde: Date.now(), estado: "pagado" },
+      do codigo = "PLAN-" + letras(4); while (await st.get("pcod:" + codigo));
+      await st.put({ ["pcod:" + codigo]: { codigo, negocio: d.negocio, ig: d.ig, de: d.de, sesion: d.sesion, sub: d.sub, desde: ya, estado: "pagado" },
         ["pses:" + d.sesion]: codigo, ...(d.sub ? { ["psub:" + d.sub]: codigo } : {}), ...(d.de ? { ["plan:" + d.de]: codigo } : {}) });
+      if (d.de && d.ig && !(await per(d.de)).ig) await ponerPer(d.de, { ig: d.ig });
       return { ok: true, codigo };
     }
-    if (d.que === "sesion") {
-      const p = await leer(await st.get("pses:" + d.sesion));
-      return p ? { codigo: p.codigo, negocio: p.negocio } : {};
-    }
     if (d.que === "cancelar") {
-      const p = await leer(await st.get("psub:" + d.sub));
-      if (p) await st.put("pcod:" + p.codigo, { ...p, estado: "cancelado", hasta: Date.now() });
+      const c = await st.get("psub:" + d.sub), p = c && (await st.get("pcod:" + c));
+      if (p) await st.put("pcod:" + c, { ...p, estado: "cancelado", hasta: ya });
       return { ok: !!p };
-    }
-    if (d.que === "paso") {
-      let p = await leer(await st.get("plan:" + d.de));
-      if (!p && d.codigo && (p = await leer(d.codigo))) await st.put("plan:" + d.de, p.codigo);  // pagó con otro número: su código lo trae
-      if (!p || p.estado === "cancelado" || p.estado === "meta_ok") return {};
-      if (p.estado === "pagado") {
-        await st.put("pcod:" + p.codigo, { ...p, estado: "meta_pedida" });
-        return { paso: "meta", negocio: p.negocio };
-      }
-      if (!d.meta) return { paso: "esperando_meta" };
-      await st.put("pcod:" + p.codigo, { ...p, estado: "meta_ok", meta: d.meta, meta_de: d.de, meta_en: Date.now() });
-      return { paso: "meta_ok" };
     }
     return { error: "no existe" };
   }
@@ -951,7 +1057,7 @@ export class Caja {
       }
       return Response.json({ ok: true, seq, visto, avisar });
     }
-    if (url.pathname === "/ruben/plan") return Response.json(await this.plan(await request.json()));
+    if (url.pathname === "/ruben/linea") return Response.json(await this.linea(await request.json()));
     if (url.pathname === "/ruben/lead") {  // ¿este número le escribió en las últimas 24 h?
       const { de } = await request.json();
       const t = ((await st.get("leads")) || {})[de];

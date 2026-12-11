@@ -27,10 +27,10 @@ const SEGURO = [
   ["Se actualiza solo", "Solo acepta paquetes firmados por El Taller."],
 ];
 
-// Lo que compran los 88 (JP, 2026-12-11): que Rubén ande, WhatsApp y avanzar. Se vende a mano a los primeros 5 antes de automatizar.
+// Lo que compran los 88 (JP, 2026-12-11): que Rubén ande, inteligencia en WhatsApp (sin plan: pasos fijos) y avanzar con misiones.
 const PLAN = [
   ["Lo mantenemos andando", "Si tu computador se duerme, tu IA llega a su límite o algo se rompe, lo vemos y lo arreglamos. Tú no ves errores."],
-  ["Rubén en WhatsApp", "Le escribes donde ya hablas con todos."],
+  ["Rubén con inteligencia en WhatsApp", "Te contesta todo lo que le mandes, no solo los pasos de tu misión."],
   ["Una misión a la semana", "Una meta concreta para tu negocio. Rubén te acompaña hasta lograrla y El Taller revisa cómo va."],
 ];
 
@@ -70,7 +70,7 @@ export default function Info() {
             <ul className="incluye">
               {PLAN.map(([t, d]) => <li key={t}><b>{t}.</b> {d}</li>)}
             </ul>
-            <p>Aquí corremos misiones. Al pagar, abres WhatsApp y Rubén te da la primera: tu meta, en un audio de un minuto.</p>
+            <p>Aquí corremos misiones. Entras con tu WhatsApp y Rubén te da la primera: un video de un minuto hablando de tu negocio.</p>
             <p>Cancelas cuando quieras y te devolvemos lo que no usaste, proporcional y sin preguntas.</p>
             <a className="boton" href={PAGO_PLAN} target="_blank" rel="noopener">Pagar 88 USD {FLECHA}</a>
           </article>

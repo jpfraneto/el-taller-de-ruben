@@ -13,30 +13,65 @@ const SISTEMAS = [
 
 const AVANZA = { empezo: 12, python: 38, git: 52, taller: 70, arranca: 90 };
 
-// Después de pagar el Plan Rubén, Stripe vuelve aquí con ?pago=<sesión>. Un solo paso: abrir WhatsApp con Rubén, con el
-// texto ya escrito (su código PLAN-XXXX, para que Rubén lo reconozca aunque escriba desde otro número). Ver reparto «El Plan Rubén».
+// Entrar con WhatsApp (ver reparto «Entrar con WhatsApp»): la página pide un código, el botón abre WhatsApp con el texto ya
+// escrito y, cuando llega, el reparto le da a esta pestaña un token (30 días, en localStorage). Logueado, el hero es su hoja:
+// su misión de ahora, grande, y su acción. Después de pagar, Stripe vuelve con ?pago=<sesión> y el login lleva ese pago.
+const REPARTO = import.meta.env.VITE_REPARTO || "https://reparto.turuben.cl";  // VITE_REPARTO: un reparto local, para probar
 const PAGO = new URLSearchParams(location.search).get("pago") || "";
-const RUBEN_WA = "56948455809";
+const guardado = { leer: () => { try { return localStorage.getItem("ruben_token") || ""; } catch { return ""; } },
+  poner: (t) => { try { t ? localStorage.setItem("ruben_token", t) : localStorage.removeItem("ruben_token"); } catch {} } };
+const wa = (n, texto) => `https://wa.me/${n}${texto ? "?text=" + encodeURIComponent(texto) : ""}`;
 
-function Pagado() {
-  const [d, setD] = useState({});
+function Entrar({ alEntrar, alCerrar }) {
+  const [e, setE] = useState(null);
+  const [ig, setIg] = useState("");
   useEffect(() => {
-    let vivo = true, n = 0;
-    (async function mirar() {  // Stripe avisa al reparto en unos segundos: mira cada 2 s, un minuto
+    let vivo = true, t;
+    (async () => {
       try {
-        const r = await (await fetch("https://reparto.turuben.cl/pago?s=" + encodeURIComponent(PAGO), { cache: "no-store" })).json();
-        if (vivo && r.listo) return setD(r);
+        const r = await (await fetch(REPARTO + "/entrar", { method: "POST", body: JSON.stringify({ pago: PAGO }) })).json();
+        if (!vivo) return;
+        setE(r);
+        (async function mirar() {  // hasta que su WhatsApp mande el código (10 minutos)
+          try {
+            const x = await (await fetch(`${REPARTO}/entrar/estado?s=${r.s}`, { cache: "no-store" })).json();
+            if (x.token) return alEntrar(x.token);
+            if (x.vencido) return vivo && setE(null);
+          } catch {}
+          if (vivo) t = setTimeout(mirar, 2000);
+        })();
       } catch {}
-      if (vivo && ++n < 30) setTimeout(mirar, 2000);
     })();
-    return () => { vivo = false; };
+    return () => { vivo = false; clearTimeout(t); };
   }, []);
-  const texto = "Hola Rubén, ya pagué el Plan Rubén" + (d.codigo ? ` (${d.codigo})` : "") + ".";
+  const arroba = ig.trim().replace(/^@+/, "").replace(/[^A-Za-z0-9._]/g, "");
+  const texto = e && `Entrar a Rubén: ${e.codigo}` + (arroba ? ` · @${arroba}` : "");
   return (
-    <section className="linea pagado" aria-label="Tu primera misión">
-      <p className="hecho">Pagaste ✓{d.negocio ? " · " + d.negocio : ""}</p>
-      <p>Tu primera misión empieza en WhatsApp. Abre el chat con Rubén y manda el mensaje que ya está escrito.</p>
-      <a className="boton" href={`https://wa.me/${d.wa || RUBEN_WA}?text=${encodeURIComponent(texto)}`}>Abrir WhatsApp con Rubén</a>
+    <section className="linea panel-ruben" aria-label="Entrar con WhatsApp">
+      {PAGO && <p className="hecho">Pagaste ✓{e?.negocio ? " · " + e.negocio : ""}</p>}
+      <p>Entras con tu WhatsApp: le mandas a Rubén un mensaje que ya está escrito, y él te contesta con tu primera misión.</p>
+      <label className="arroba"><span>@</span><input value={ig} onChange={(x) => setIg(x.target.value.replace(/^@+/, ""))} placeholder="el Instagram de tu negocio (opcional)"
+        autoCapitalize="none" autoCorrect="off" spellCheck="false" /></label>
+      {e ? <a className="boton" href={wa(e.wa, texto)} target="_blank" rel="noopener">Entrar con WhatsApp</a>
+        : <span className="boton apagado">Preparando…</span>}
+      {e && <small>Esperando tu mensaje… cuando lo mandes, esta página se abre sola.</small>}
+      {!PAGO && <button className="mas" onClick={alCerrar}>volver</button>}
+    </section>
+  );
+}
+
+function Hoja({ yo, salir, instalar }) {
+  const n = yo.misiones.findIndex((x) => x.id === yo.actual), m = yo.misiones[n];
+  return (
+    <section className="linea panel-ruben hoja" aria-label="Tus misiones">
+      <p className="quien">{yo.numero}{yo.ig ? " · @" + yo.ig : ""}{yo.plan ? <b> · Plan Rubén ✓</b> : null} <button className="mas" onClick={salir}>salir</button></p>
+      <ol className="puntos" aria-hidden="true">{yo.misiones.map((x, i) => <li key={x.id} className={x.hecha ? "hecha" : i === n ? "ahora" : ""} />)}</ol>
+      <p className="ceja">misión {n + 1} de {yo.misiones.length}</p>
+      <h2>{m.t}</h2>
+      <p>{m.d}</p>
+      {m.id === "computador" ? instalar
+        : <a className="boton" href={wa(yo.wa)} target="_blank" rel="noopener">{m.id === "video" ? "Mandar mi video a Rubén" : "Hablarle a Rubén"}</a>}
+      {!yo.plan && <small>Sin plan, Rubén te contesta con pasos fijos. Con el Plan Rubén te contesta con inteligencia. <a href={yo.pagar}>Pagar 88 USD</a></small>}
     </section>
   );
 }
@@ -57,7 +92,27 @@ export default function App() {
     return () => o.disconnect();
   }, []);
 
-  useEffect(() => { if (PAGO) cabeza.current.listo(); }, []);
+  const [token, setToken] = useState(guardado.leer);
+  const [yo, setYo] = useState(null);
+  const [entrando, setEntrando] = useState(!!PAGO && !guardado.leer());
+  useEffect(() => {
+    if (!token) return setYo(null);
+    let vivo = true, t;
+    (async function mirar() {  // su hoja, al día (cada 15 s mientras se ve)
+      try {
+        const r = await fetch(REPARTO + "/yo", { headers: { authorization: "Bearer " + token }, cache: "no-store" });
+        if (r.status === 401) { guardado.poner(""); return vivo && setToken(""); }
+        if (vivo) setYo(await r.json());
+      } catch {}
+      if (vivo) t = setTimeout(mirar, document.hidden ? 60e3 : 15e3);
+    })();
+    return () => { vivo = false; clearTimeout(t); };
+  }, [token]);
+  function entro(t) { guardado.poner(t); setToken(t); setEntrando(false); cabeza.current.listo(); }
+  async function salir() {
+    fetch(REPARTO + "/salir", { method: "POST", headers: { authorization: "Bearer " + token } }).catch(() => {});
+    guardado.poner(""); setToken(""); setYo(null);
+  }
   useEffect(() => seguirAvance((d) => {
     setAv(d);
     if (d.paso === "listo" || d.paso === "servidor") cabeza.current.listo();
@@ -76,6 +131,31 @@ export default function App() {
   }
 
   const p = av.paso;
+  const instalar = (
+    <section className="linea" aria-label="Instalar Rubén">
+      <div className="sos" role="group" aria-label="Tu sistema">
+        {SISTEMAS.map((s) => (
+          <button key={s.os} aria-pressed={os === s.os} onClick={() => setOs(s.os)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">{s.icono}</svg>{s.nombre}
+          </button>
+        ))}
+      </div>
+      <div className="caja">
+        <code>{texto}</code>
+        <button onClick={copiar} aria-label={copiado ? "Copiado" : "Copiar"} title={copiado ? "Copiado" : "Copiar"}>
+          {copiado
+            ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5 10 17 19 7" /></svg>
+            : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5" /><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" /></svg>}
+        </button>
+      </div>
+      <div className="estado" aria-live="polite">
+        {p === "listo" && av.abrio ? <>{PASOS.listo} <a href={panel(av)}>Ir a Rubén →</a></>
+          : p && PASOS[p] ? <>{PASOS[p]}{AVANZA[p] && <div className="barra"><i style={{ width: AVANZA[p] + "%" }} /></div>}</>
+          : MOVIL ? "Pégala en el Terminal de tu computador." : null}
+      </div>
+    </section>
+  );
+
   return (
     <>
       <header className="portada" ref={portada}>
@@ -88,30 +168,12 @@ export default function App() {
           </Canvas>
         </div>
         <div className="capa">
-          <h1>{PAGO ? "bienvenido al plan" : "crea a tu rubén"}</h1>
+          {!yo && !entrando && <button className="entrar" onClick={() => setEntrando(true)}>entrar</button>}
+          <h1>{yo ? "tus misiones" : entrando ? (PAGO ? "bienvenido al plan" : "entra con whatsapp") : "crea a tu rubén"}</h1>
           <div />
-          {PAGO ? <Pagado /> : <section className="linea" aria-label="Instalar Rubén">
-            <div className="sos" role="group" aria-label="Tu sistema">
-              {SISTEMAS.map((s) => (
-                <button key={s.os} aria-pressed={os === s.os} onClick={() => setOs(s.os)}>
-                  <svg viewBox="0 0 24 24" aria-hidden="true">{s.icono}</svg>{s.nombre}
-                </button>
-              ))}
-            </div>
-            <div className="caja">
-              <code>{texto}</code>
-              <button onClick={copiar} aria-label={copiado ? "Copiado" : "Copiar"} title={copiado ? "Copiado" : "Copiar"}>
-                {copiado
-                  ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5 10 17 19 7" /></svg>
-                  : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5" /><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" /></svg>}
-              </button>
-            </div>
-            <div className="estado" aria-live="polite">
-              {p === "listo" && av.abrio ? <>{PASOS.listo} <a href={panel(av)}>Ir a Rubén →</a></>
-                : p && PASOS[p] ? <>{PASOS[p]}{AVANZA[p] && <div className="barra"><i style={{ width: AVANZA[p] + "%" }} /></div>}</>
-                : MOVIL ? "Pégala en el Terminal de tu computador." : null}
-            </div>
-          </section>}
+          {yo ? <Hoja yo={yo} salir={salir} instalar={instalar} />
+            : entrando ? <Entrar alEntrar={entro} alCerrar={() => setEntrando(false)} />
+            : instalar}
           <a className="bajar" href="#precio">cuánto cuesta ↓</a>
         </div>
       </header>
