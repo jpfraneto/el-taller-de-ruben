@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import Escena from "./escena/Escena.jsx";
+import Info from "./Info.jsx";
 import { Cabeza } from "./escena/estados.js";
 import { OS_INICIAL, MOVIL, linea, seguirAvance, PASOS, panel } from "./instalar.js";
 
@@ -18,6 +19,14 @@ export default function App() {
   const [av, setAv] = useState({ paso: null });
   const cabeza = useRef(null);
   if (!cabeza.current) cabeza.current = new Cabeza();
+  // la escena no dibuja mientras se leen las secciones de abajo
+  const portada = useRef(null);
+  const [aLaVista, setALaVista] = useState(true);
+  useEffect(() => {
+    const o = new IntersectionObserver(([e]) => setALaVista(e.isIntersecting));
+    o.observe(portada.current);
+    return () => o.disconnect();
+  }, []);
 
   useEffect(() => seguirAvance((d) => {
     setAv(d);
@@ -39,40 +48,44 @@ export default function App() {
   const p = av.paso;
   return (
     <>
-      <div className="lienzo">
-        <Canvas shadows dpr={[1, 2]} camera={{ fov: 30, position: [0, 1.32, 3.6], near: 0.1, far: 100 }}
-                gl={{ antialias: true, powerPreference: "high-performance" }}>
-          <Suspense fallback={null}>
-            <Escena cabeza={cabeza.current} />
-          </Suspense>
-        </Canvas>
-      </div>
-      <main className="capa">
-        <h1>crea a tu rubén</h1>
-        <div />
-        <section className="linea" aria-label="Instalar Rubén">
-          <div className="sos" role="group" aria-label="Tu sistema">
-            {SISTEMAS.map((s) => (
-              <button key={s.os} aria-pressed={os === s.os} onClick={() => setOs(s.os)}>
-                <svg viewBox="0 0 24 24" aria-hidden="true">{s.icono}</svg>{s.nombre}
+      <header className="portada" ref={portada}>
+        <div className="lienzo">
+          <Canvas frameloop={aLaVista ? "always" : "never"} shadows dpr={[1, 2]} camera={{ fov: 30, position: [0, 1.32, 3.6], near: 0.1, far: 100 }}
+                  gl={{ antialias: true, powerPreference: "high-performance" }}>
+            <Suspense fallback={null}>
+              <Escena cabeza={cabeza.current} />
+            </Suspense>
+          </Canvas>
+        </div>
+        <div className="capa">
+          <h1>crea a tu rubén</h1>
+          <div />
+          <section className="linea" aria-label="Instalar Rubén">
+            <div className="sos" role="group" aria-label="Tu sistema">
+              {SISTEMAS.map((s) => (
+                <button key={s.os} aria-pressed={os === s.os} onClick={() => setOs(s.os)}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">{s.icono}</svg>{s.nombre}
+                </button>
+              ))}
+            </div>
+            <div className="caja">
+              <code>{texto}</code>
+              <button onClick={copiar} aria-label={copiado ? "Copiado" : "Copiar"} title={copiado ? "Copiado" : "Copiar"}>
+                {copiado
+                  ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5 10 17 19 7" /></svg>
+                  : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5" /><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" /></svg>}
               </button>
-            ))}
-          </div>
-          <div className="caja">
-            <code>{texto}</code>
-            <button onClick={copiar} aria-label={copiado ? "Copiado" : "Copiar"} title={copiado ? "Copiado" : "Copiar"}>
-              {copiado
-                ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5 10 17 19 7" /></svg>
-                : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5" /><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" /></svg>}
-            </button>
-          </div>
-          <div className="estado" aria-live="polite">
-            {p === "listo" && av.abrio ? <>{PASOS.listo} <a href={panel(av)}>Ir a Rubén →</a></>
-              : p && PASOS[p] ? <>{PASOS[p]}{AVANZA[p] && <div className="barra"><i style={{ width: AVANZA[p] + "%" }} /></div>}</>
-              : MOVIL ? "Pégala en el Terminal de tu computador." : null}
-          </div>
-        </section>
-      </main>
+            </div>
+            <div className="estado" aria-live="polite">
+              {p === "listo" && av.abrio ? <>{PASOS.listo} <a href={panel(av)}>Ir a Rubén →</a></>
+                : p && PASOS[p] ? <>{PASOS[p]}{AVANZA[p] && <div className="barra"><i style={{ width: AVANZA[p] + "%" }} /></div>}</>
+                : MOVIL ? "Pégala en el Terminal de tu computador." : null}
+            </div>
+          </section>
+          <a className="bajar" href="#que-es">qué es rubén ↓</a>
+        </div>
+      </header>
+      <Info />
     </>
   );
 }
