@@ -6128,6 +6128,47 @@ def _get_texto(url):
         return 0, ""
 
 
+def cli_dueno(args):
+    """JP, 2026-12-11 (Fran): el código de pareo es raro para un dueño "cero tecnológico", y si le escribe a Rubén antes de
+    usarlo, le contesta el Rubén de El Taller sin saber nada. Esto ata su número a este Rubén desde aquí: su primer «hola»
+    ya le llega a él. Necesita RUBEN_ADMIN_CLAVE (en el entorno o en ~/.config/eltaller/admin.env): solo el computador de JP."""
+    num = re.sub(r"\D", "", " ".join(a for a in args if not a.startswith("--")))
+    if len(num) < 8:
+        print("Uso: taller dueno <número con código de país, p. ej. +56 9 1234 5678> [--forzar]", file=sys.stderr)
+        return 2
+    clave = os.environ.get("RUBEN_ADMIN_CLAVE", "")
+    if not clave:
+        try:
+            with open(os.path.join(HOME, ".config", "eltaller", "admin.env"), encoding="utf-8") as f:
+                clave = next((l.split("=", 1)[1].strip() for l in f if l.startswith("RUBEN_ADMIN_CLAVE=")), "")
+        except OSError:
+            pass
+    if not clave:
+        print("Esto solo lo hace El Taller (falta RUBEN_ADMIN_CLAVE). Usa `taller codigo`.", file=sys.stderr)
+        return 1
+    c = cargar()
+    tm = c["taller_meta"]
+    if not es_ruben(c) or not tm.get("cliente"):
+        print("Este Rubén no está con el WhatsApp de Rubén: primero `taller ruben`.", file=sys.stderr)
+        return 1
+    st, j = http("POST", tm["base"].rstrip("/") + "/ruben/admin/atar", clave,
+                 {"de": num, "cliente": tm["cliente"], "forzar": "--forzar" in args}, timeout=20)
+    if st != 200:
+        print("El reparto no lo ató: %s" % (j.get("error") if isinstance(j.get("error"), str) else _err(j)), file=sys.stderr)
+        return 1
+
+    def poner(c):
+        if num not in c["dueno"]["whatsapp"]:
+            c["dueno"]["whatsapp"].append(num)
+    c = cambiar(poner)
+    evento("Dueño asociado por El Taller (whatsapp %s)" % tapar(num))
+    anotar("conversacion.jsonl", de="sistema", canal="whatsapp", texto="El Taller asoció este whatsapp.")
+    avisar_pasarela_duenos(c)
+    print("✓ +%s es dueño de este Rubén%s: cuando le escriba a %s, le contesta él." % (
+        num, " (antes iba a otro computador)" if j.get("antes") and j["antes"] != tm["cliente"] else "", c["whatsapp"].get("numero") or "Rubén"))
+    return 0
+
+
 def cli_codigo():
     c = codigo_nuevo()
     num = re.sub(r"\D", "", c["whatsapp"].get("numero", ""))
@@ -7007,6 +7048,8 @@ def cli(args):
         cambiar(lambda c: c.update(proyectos=sorted(set((c.get("proyectos") or []) + [ruta]))))
         print("Ruben puede trabajar en: %s" % ", ".join(proyectos(cargar())))
         return 0
+    if orden == "dueno":  # taller.py dueno <número> [--forzar]: El Taller (JP) ata el WhatsApp del dueño sin código de pareo
+        return cli_dueno(args[1:])
     if orden == "adoptar":
         return cli_adoptar(args[1:])
     if orden == "tomar":  # install.sh, en un Mac: el bot de Telegram hecho a mano que ya corre aquí pasa a ser este Rubén
@@ -7030,13 +7073,13 @@ def cli(args):
             print("No hay ningún bot de antes que devolver.", file=sys.stderr)
             return 1
         return devolver_toma()
-    print("Comandos: estado · ruben · whatsapp · pasarela · codigo · encender · apagar · proyecto <carpeta> · sistema <carpeta> · "
+    print("Comandos: estado · ruben · whatsapp · pasarela · codigo · dueno <número> · encender · apagar · proyecto <carpeta> · sistema <carpeta> · "
           "sitio <carpeta> <url> · navegador · verificacion", file=sys.stderr)
     return 2
 
 
 ORDENES = ("estado", "falta", "git", "ruben", "whatsapp", "pasarela", "codigo", "verificacion", "encender", "apagar", "proyecto", "sistema", "sitio", "navegador",
-           "adoptar", "tomar", "devolver",
+           "adoptar", "tomar", "devolver", "dueno",
            "ayuda")
 
 

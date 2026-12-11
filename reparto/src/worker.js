@@ -270,6 +270,7 @@ async function tgReaccion(env, chat, id, emoji) {
 //   POST /ruben/enviar?c=   (Bearer <clave>) {to, texto} | {leido}    texto a un dueño suyo · "leído + escribiendo…"
 //   GET  /ruben/media?c=&id=   (Bearer <clave>)                         un archivo que le llegó a él
 //   POST /ruben/archivo?c=&to=&nombre=   (Bearer <clave>, el archivo en el cuerpo)   un archivo a un dueño suyo (o, desde el de El Taller, a un lead de 24 h)
+//   POST /ruben/admin/atar  (Bearer RUBEN_ADMIN_CLAVE) {de, cliente, forzar?}   El Taller ata un número a un computador sin código
 // El PIN del dueño (cambiar cómo funciona el sistema, no su negocio): vive aquí, nunca en su computador ni en el chat.
 //   POST /ruben/pin/pedir?c=   (Bearer <clave>) {resumen, to}  → {q, crear}   un pedido de PIN (15 min, sirve una vez). El enlace
 //        (con r) se lo manda Rubén directo al WhatsApp del dueño `to`: el computador nunca lo ve, así no puede crear ni poner el PIN.
@@ -706,6 +707,21 @@ async function ruben(request, env, url) {
       // el computador que se instala con la cuenta de El Taller pasa a ser el de El Taller: le llegan los que escriben sin ser dueños
       if (env.RUBEN_CUENTA_PROPIA && cuenta && cuenta.id === env.RUBEN_CUENTA_PROPIA && dueno) await cajaPedir(env, "ruben", "/ruben/propio", { cliente });
       return json({ cliente, clave, phone_number_id: env.RUBEN_PNID, numero: env.ELTALLER_WA ? "+" + env.ELTALLER_WA : "", nombre: "Rubén", dueno });
+    }
+    if (p === "/ruben/admin/atar" && request.method === "POST") {
+      // JP (2026-12-11, después de Fran): el código de pareo es raro para un dueño "cero tecnológico", y si escribe antes de
+      // usarlo le contesta otro Rubén. El Taller ata su número a su computador antes: su primer «hola» ya le llega a su Rubén.
+      // Solo con RUBEN_ADMIN_CLAVE (vive en el computador de JP). Nunca pisa la ruta de otro computador sin {forzar: true}.
+      const k = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      if (!env.RUBEN_ADMIN_CLAVE || !k || !(await igual(k, env.RUBEN_ADMIN_CLAVE))) return json({ error: "clave" }, 401);
+      const d = await request.json().catch(() => ({}));
+      const de = String(d.de || "").replace(/\D/g, "");
+      if (de.length < 8 || !valido(d.cliente || "")) return json({ error: "falta de (el número) o cliente" }, 400);
+      if (!(await cajaPedir(env, "cliente:" + d.cliente, "/leer")).ruben) return json({ error: "ese computador no está con Rubén" }, 404);
+      const antes = (await cajaPedir(env, "ruben", "/ruben/ruta", { de })).cliente || "";
+      if (antes && antes !== d.cliente && !d.forzar) return json({ error: "ese número ya es dueño de otro computador", antes }, 409);
+      await cajaPedir(env, "ruben", "/ruben/atar", { de, cliente: d.cliente });
+      return json({ ok: true, de, antes });
     }
     if (p === "/ruben/pin/ver" || ((p === "/ruben/pin/crear" || p === "/ruben/pin/probar") && request.method === "POST")) {
       // la página del PIN: el pedido (r) es la llave; el PIN va en el cuerpo y nunca vuelve en una respuesta
