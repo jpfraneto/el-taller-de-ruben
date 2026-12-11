@@ -497,12 +497,13 @@ async function lineaRuben(env, de, m, r) {
     await decir(env, de, cab + (u.ok ? "\n\n" + ahora + "\n\nSi alguien te pidió mandar ese código, no fuiste tú quien entró: escribe SALIR y cierro esa sesión." : ""));
     return true;
   }
-  if (dueno) return false;  // a su Rubén, como siempre
-  if (mision === "video" && m.type === "video") {
-    await pedir({ que: "video", msg: m });
+  if (mision === "video" && m.type === "video") {  // su video cumple la misión 1, tenga o no computador
+    await pedir({ que: "video", msg: m, dado: dueno });
+    if (dueno) return false;  // a su Rubén, que lo mira y le contesta
     await decir(env, de, "Tu video quedó ✓\n\n" + MISION_TEXTO.computador());
     return !p.pago;  // con el plan, su video sigue a la IA de El Taller (lo mira y le contesta)
   }
+  if (dueno) return false;  // a su Rubén, como siempre
   if (p.pago) {
     if (p.saludado) return false;  // inteligencia
     await pedir({ que: "saludado" });
@@ -1069,7 +1070,10 @@ export class Caja {
       return { de, ig: x.ig || (p && p.ig) || "", video: !!x.video, saludado: !!x.saludado, avisado: x.avisado || 0,
         dueno: !!(await st.get("de:" + de)), pago: !!p, negocio: (p && p.negocio) || "", desde: (p && p.desde) || 0 };
     }
-    if (d.que === "video") { await ponerPer(d.de, { video: d.msg.id, video_msg: d.msg, video_en: ya }); return { ok: true }; }
+    if (d.que === "video") {  // dado: ya le llegó a su computador (no hay que pasárselo después)
+      await ponerPer(d.de, { video: d.msg.id, video_msg: d.msg, video_en: ya, ...(d.dado ? { video_dado: ya } : {}) });
+      return { ok: true };
+    }
     if (d.que === "saludado" || d.que === "avisado") { await ponerPer(d.de, { [d.que]: d.que === "avisado" ? ya : true }); return { ok: true }; }
     if (d.que === "salir") { await st.delete("ses:" + d.th); return { ok: true }; }
     if (d.que === "salir_todo") {
