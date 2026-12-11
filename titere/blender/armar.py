@@ -70,7 +70,8 @@ def taza(nombre):
     return t
 
 
-mano = gestos.mano_derecha(arm, acciones["cafe"], gestos.TAZA["toma"])
+# la taza al lado de la palma: su radio (0.042, la web la agranda 1.3) y un poco de mano
+mano = gestos.mano_derecha(arm, acciones["cafe"], gestos.TAZA["toma"], separa=0.042 * 1.3 + 0.02)
 sobre_mesa = Vector((mano.x, mano.y, gestos.MESA + 0.0475))
 en_mesa = taza("taza_mesa")
 en_mesa.location = sobre_mesa

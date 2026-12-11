@@ -13,7 +13,7 @@ La profundidad sale sola: un rayo por delante y otro por detrás, y el hueso va 
 Los nombres de los huesos son los de Mixamo (mixamorig:Head…), así la web no sabe de dónde vino el esqueleto.
 """
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Quaternion, Vector
 from mathutils.bvhtree import BVHTree
 
 P = "mixamorig:"
@@ -139,3 +139,60 @@ def girar(arm, nombre, eje, grados):
     m = pb.matrix.copy()
     c = m.translation.copy()
     pb.matrix = Matrix.Translation(c) @ Matrix.Rotation(math.radians(grados), 4, Vector(eje)) @ Matrix.Translation(-c) @ m
+
+
+def _frente_local(bone):
+    """Lo que en reposo mira hacia adelante (-y), en el espacio del hueso y sin la parte a lo largo de él."""
+    f = bone.matrix_local.to_3x3().inverted() @ Vector((0, -1, 0))
+    f.y = 0
+    return f.normalized()
+
+
+def frente(arm, nombre):
+    """Hacia dónde mira ahora lo que en reposo miraba hacia adelante (la palma, el pliegue del codo)."""
+    pb = arm.pose.bones[P + nombre]
+    bpy.context.view_layer.update()
+    return (pb.matrix.to_3x3() @ _frente_local(pb.bone)).normalized()
+
+
+def orientar(arm, nombre, eje, adelante):
+    """Pone el hueso entero, no solo hacia dónde apunta: su largo hacia `eje` y su frente de reposo hacia `adelante`.
+    En el A-pose las palmas miran hacia adelante, así que en un brazo el frente es el pliegue del codo y la palma."""
+    pb = arm.pose.bones[P + nombre]
+    bpy.context.view_layer.update()
+    y = Vector(eje).normalized()
+    f = Vector(adelante)
+    f = (f - y * f.dot(y)).normalized()
+    fl = _frente_local(pb.bone)
+    local = Matrix((Vector((0, 1, 0)), fl, Vector((0, 1, 0)).cross(fl))).transposed()
+    mundo = Matrix((y, f, y.cross(f))).transposed()
+    pb.matrix = Matrix.Translation(pb.matrix.translation) @ (mundo @ local.transposed()).to_4x4()
+
+
+def brazo(arm, lado, muneca, dedos, palma, codo, gira=0.6):
+    """Un brazo puesto por dónde va la muñeca, hacia dónde apuntan los dedos, hacia dónde mira la palma y hacia dónde
+    sale el codo (dos huesos, resuelto a mano). El codo dobla como bisagra, siempre hacia el pliegue; el antebrazo gira
+    `gira` de lo que falta para que la palma mire donde debe, y la muñeca el resto (así la piel no se retuerce en un punto).
+    Si la muñeca no alcanza, el brazo se estira hacia ella."""
+    bpy.context.view_layer.update()
+    pa, pf = arm.pose.bones[P + lado + "Arm"], arm.pose.bones[P + lado + "ForeArm"]
+    l1, l2 = pa.bone.length, pf.bone.length
+    hombro = pa.head.copy()
+    u = Vector(muneca) - hombro
+    d = max(abs(l1 - l2) + 1e-3, min(l1 + l2 - 1e-3, u.length))
+    u.normalize()
+    a = (l1 * l1 - l2 * l2 + d * d) / (2 * d)
+    p = Vector(codo)
+    p = (p - u * p.dot(u)).normalized()
+    e = hombro + u * a + p * (max(0.0, l1 * l1 - a * a) ** 0.5)
+    w = hombro + u * d
+    y1, y2 = (e - hombro).normalized(), (w - e).normalized()
+    pliegue = y2 - y1 * y2.dot(y1)
+    pliegue = pliegue.normalized() if pliegue.length > 1e-3 else -p
+    orientar(arm, lado + "Arm", y1, pliegue)
+    base = y1.cross(pliegue).cross(y2)   # el pliegue, después de doblar el codo sobre su bisagra
+    n = Vector(palma)
+    n = (n - y2 * n.dot(y2)).normalized()
+    giro = base.angle(n) * (1 if base.cross(n).dot(y2) > 0 else -1)
+    orientar(arm, lado + "ForeArm", y2, Quaternion(y2, giro * gira) @ base)
+    orientar(arm, lado + "Hand", dedos, palma)

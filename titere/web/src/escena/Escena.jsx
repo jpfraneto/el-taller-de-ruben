@@ -24,7 +24,8 @@ export default function Escena({ cabeza }) {
       <Mesa />
       <Tronco />
       <Libros posicion={[TAZA[0] - 0.36, MESA.alto, TAZA[2] + 0.04]} />
-      <Laptop posicion={[0.42, MESA.alto, MESA.cerca + 0.3]} />
+      {/* donde escribe: blender/gestos.py (TECLADO) pone las manos en este teclado */}
+      <Laptop posicion={[0.33, MESA.alto, MESA.cerca + 0.3]} />
       {piezas.props?.map((p) => <Prop key={p.nombre} {...p} />)}
       <Ruben cabeza={cabeza} posicion={RUBEN} taza={datos.taza} {...piezas.ruben} />
       <Vapor posicion={TAZA} cabeza={cabeza} />
@@ -170,8 +171,8 @@ function vetaDeMadera() {
 // el tronco donde se sienta (casi no se ve: está detrás de la mesa)
 function Tronco() {
   return (
-    <mesh position={[RUBEN[0], 0.23, RUBEN[2] - 0.02]} castShadow receiveShadow>
-      <cylinderGeometry args={[0.2, 0.23, 0.46, 20]} />
+    <mesh position={[RUBEN[0], 0.265, RUBEN[2] - 0.02]} castShadow receiveShadow>
+      <cylinderGeometry args={[0.2, 0.23, 0.53, 20]} />
       <meshStandardMaterial color="#5b4030" roughness={1} />
     </mesh>
   );

@@ -19,6 +19,7 @@ export default function App() {
   const [av, setAv] = useState({ paso: null });
   const cabeza = useRef(null);
   if (!cabeza.current) cabeza.current = new Cabeza();
+  if (import.meta.env.DEV) window.__cabeza = cabeza.current;   // para revisar gestos: __cabeza.ir("cafe")
   // la escena no dibuja mientras se leen las secciones de abajo
   const portada = useRef(null);
   const [aLaVista, setALaVista] = useState(true);
