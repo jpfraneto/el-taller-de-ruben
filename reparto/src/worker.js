@@ -18,7 +18,9 @@
 //   RPC  texto(de, texto, preview)   un texto de Rubén a un número (la bienvenida que manda el espacio de El Taller)
 // Rubén (el WhatsApp de El Taller, un número para todos los dueños): ver "Rubén" más abajo.
 //
-// Secretos del Worker: META_APP_SECRET (conectar), RUBEN_WA_TOKEN, RUBEN_TG_TOKEN, RUBEN_TG_SECRETO. Nada de tokens de clientes
+// El Plan Rubén (lo que pasa después de pagar en turuben.cl): ver «El Plan Rubén» más abajo.
+//   POST /stripe   GET /pago?s=<sesión>
+// Secretos del Worker: META_APP_SECRET (conectar), RUBEN_WA_TOKEN, RUBEN_TG_TOKEN, RUBEN_TG_SECRETO, STRIPE_WEBHOOK_SECRET. Nada de tokens de clientes
 // queda guardado aquí más allá de lo que tarda el dueño en recogerlos (la sesión vive 30 minutos y se borra al recoger).
 import { WorkerEntrypoint } from "cloudflare:workers";
 
@@ -295,7 +297,16 @@ async function rubenRepartir(env, rub, e, ch, m, canal) {
   if (!m.from) return;
   const de = String(m.from).replace(/\D/g, "");
   const texto = ((m.text && m.text.body) || "").replace(/\s+/g, "").toUpperCase();
-  const r = await cajaPedir(env, "ruben", "/ruben/ruta", { de, canal, codigo: CODIGO_PAREO.test(texto) ? texto : "" });
+  const pareo = CODIGO_PAREO.test(texto);
+  const r = await cajaPedir(env, "ruben", "/ruben/ruta", { de, canal, codigo: pareo ? texto : "" });
+  const pl = pareo ? {} : await planPaso(env, de, m);
+  // La línea del Plan: quien todavía no tiene computador no sale de ella (su mensaje no va a ningún computador). Un dueño
+  // recibe la misión igual, pero lo que le pide a su Rubén le sigue llegando (menos su «ya pagué»).
+  if (pl.paso === "meta" || (pl.paso === "esperando_meta" && !r.cliente)) {
+    await rubenTexto(env, de, pl.paso === "meta" ? PLAN_META(pl.negocio) : PLAN_FALTA_META).catch((x) => console.log("plan", x && x.message));
+    if (!r.cliente || pl.hola) return;
+  }
+  if (pl.paso === "meta_ok" && !r.cliente) await rubenTexto(env, de, PLAN_COMPUTADOR).catch((x) => console.log("plan", x && x.message));
   const cliente = r.cliente || r.propio || env.RUBEN_CLIENTE_PROPIO || "";
   if (!cliente) return;
   const v = ch.value || {};
@@ -423,6 +434,68 @@ async function tgArchivo(env, chat, datos, mime, nombre) {
   f.append(campo, new Blob([datos], { type: mime }), nombre);
   const m = await tg(env, metodo, f);
   return { messages: [{ id: `tg:${chat}:${m.message_id}` }] };
+}
+
+// ───────── El Plan Rubén (2026-12-11): después de pagar, una línea recta ─────────
+// Stripe (Anky, Inc.) avisa aquí cuando alguien paga el link del Plan Rubén (STRIPE_PLAN_LINK). Desde ahí Rubén lo lleva
+// por pasos fijos, con las mismas palabras para todos (nada lo interpreta una IA):
+//   1. Stripe lo devuelve a turuben.cl/?pago=<sesión>: un solo botón, abrir WhatsApp con Rubén (el texto ya escrito, con su PLAN-XXXX).
+//   2. Al escribirle, Rubén le manda la misión 1: su meta en un audio de un minuto (PLAN_META).
+//   3. Su audio es la prueba: la meta queda anotada y el audio sigue a su computador, que la toma (>> META, maestro.md) y le
+//      propone la misión de la semana. Si todavía no tiene computador, el audio llega al de El Taller y Rubén le manda la
+//      misión 2: dejar a su Rubén vivo en su computador (PLAN_COMPUTADOR).
+//   POST /stripe            el webhook de Stripe (cabecera Stripe-Signature; secreto STRIPE_WEBHOOK_SECRET)
+//   GET  /pago?s=<sesión>   para turuben.cl: {listo, codigo, negocio, wa} (listo: false mientras Stripe no avisa)
+// En la caja "ruben": pcod:<código> el plan {codigo, negocio, de, sesion, sub, desde, estado: pagado|meta_pedida|meta_ok|
+// cancelado}, y quién lo encuentra: plan:<número>, pses:<sesión>, psub:<suscripción> → código.
+const PLAN_CODIGO = /PLAN-[A-Z0-9]{4}/;
+const PLAN_META = (negocio) => `Bienvenido al Plan Rubén${negocio ? ", " + negocio : ""} ✓\n\n` +
+  "Tu primera misión: ¿Qué quieres que pase en tu negocio en los próximos 30 días? Mándame un audio de un minuto.";
+const PLAN_FALTA_META = "Para seguir, tu primera misión: ¿Qué quieres que pase en tu negocio en los próximos 30 días? Mándame un audio de un minuto.";
+const PLAN_COMPUTADOR = "Tu meta quedó anotada ✓\n\nTu segunda misión: dejar a tu Rubén vivo en tu computador, para que trabaje en tu meta " +
+  "todos los días. Abre turuben.cl en tu computador (no en el teléfono) y pega la línea que aparece. Son unos 10 minutos.";
+
+// ¿Qué le toca a este número en la línea del plan? La prueba de la misión 1 es un audio (la misión lo pide así).
+// hola: su «ya pagué» (el texto que dejó escrito turuben.cl, o algo corto).
+async function planPaso(env, de, m) {
+  const crudo = ((m.text && m.text.body) || "").toUpperCase();
+  const codigo = (crudo.match(PLAN_CODIGO) || [""])[0];
+  const r = await cajaPedir(env, "ruben", "/ruben/plan", { que: "paso", de, codigo, meta: m.type === "audio" ? m.id : "" });
+  return { ...r, hola: !!codigo || (m.type === "text" && crudo.trim().length < 25) };
+}
+
+async function stripeFirma(env, cuerpo, cabecera) {  // Stripe-Signature: t=<segundos>,v1=<hmac>[,v1=…]; 5 minutos de margen
+  const partes = cabecera.split(",").map((x) => x.split("="));
+  const t = (partes.find(([k]) => k === "t") || [])[1] || "";
+  if (!/^\d+$/.test(t) || Math.abs(Date.now() / 1000 - Number(t)) > 300) return false;
+  const k = await crypto.subtle.importKey("raw", enc.encode(env.STRIPE_WEBHOOK_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const firma = hex(await crypto.subtle.sign("HMAC", k, enc.encode(t + "." + cuerpo)));
+  for (const [kk, v] of partes) if (kk === "v1" && (await igual(v, firma))) return true;
+  return false;
+}
+
+async function stripe(request, env) {
+  if (request.method !== "POST" || !env.STRIPE_WEBHOOK_SECRET) return new Response("no", { status: 404 });
+  const cuerpo = await request.text();
+  if (!(await stripeFirma(env, cuerpo, request.headers.get("stripe-signature") || ""))) return new Response("firma", { status: 400 });
+  const ev = JSON.parse(cuerpo), o = (ev.data && ev.data.object) || {};
+  if (ev.type === "checkout.session.completed" && o.payment_link === env.STRIPE_PLAN_LINK && o.payment_status === "paid") {
+    const campo = (o.custom_fields || []).find((f) => f.key === "negocio");
+    await cajaPedir(env, "ruben", "/ruben/plan", { que: "pago", sesion: o.id, sub: o.subscription || "",
+      de: String((o.customer_details && o.customer_details.phone) || "").replace(/\D/g, ""),
+      negocio: String((campo && campo.text && campo.text.value) || "").trim().slice(0, 80) });
+  } else if (ev.type === "customer.subscription.deleted") {
+    await cajaPedir(env, "ruben", "/ruben/plan", { que: "cancelar", sub: o.id });
+  }
+  return json({ ok: true });
+}
+
+async function pago(env, url) {
+  const s = url.searchParams.get("s") || "";
+  const h = { "access-control-allow-origin": "*", "cache-control": "no-store" };
+  if (!/^cs_(live|test)_[A-Za-z0-9]{10,200}$/.test(s)) return Response.json({ error: "sesión" }, { status: 400, headers: h });
+  const p = await cajaPedir(env, "ruben", "/ruben/plan", { que: "sesion", sesion: s });
+  return Response.json(p.codigo ? { listo: true, codigo: p.codigo, negocio: p.negocio, wa: env.ELTALLER_WA } : { listo: false, wa: env.ELTALLER_WA }, { headers: h });
 }
 
 async function ruben(request, env, url) {
@@ -669,6 +742,8 @@ export default class Reparto extends WorkerEntrypoint {
   async fetch(request) {
     const env = this.env, ctx = this.ctx, url = new URL(request.url), p = url.pathname;
     if (p === "/telegram") return telegram(request, env, ctx);
+    if (p === "/stripe") return stripe(request, env);
+    if (p === "/pago") return pago(env, url);
     if (p === "/relay") return relay(request, env, url, ctx);
     if (p.startsWith("/ruben/")) return ruben(request, env, url);
     if (p === "/direccion") return direccion(request, env);
@@ -758,6 +833,43 @@ export class Caja {
     }
     return { error: "no existe" };
   }
+  // El Plan Rubén, en la caja "ruben" (ver «El Plan Rubén» arriba). Stripe reintenta sus avisos: cada sesión entra una vez.
+  async plan(d) {
+    const st = this.state.storage;
+    const leer = async (codigo) => (codigo && (await st.get("pcod:" + codigo))) || null;
+    if (d.que === "pago") {
+      if (await st.get("pses:" + d.sesion)) return { ok: true };
+      const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      let codigo;
+      do codigo = "PLAN-" + Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => abc[b % abc.length]).join("");
+      while (await st.get("pcod:" + codigo));
+      await st.put({ ["pcod:" + codigo]: { codigo, negocio: d.negocio, de: d.de, sesion: d.sesion, sub: d.sub, desde: Date.now(), estado: "pagado" },
+        ["pses:" + d.sesion]: codigo, ...(d.sub ? { ["psub:" + d.sub]: codigo } : {}), ...(d.de ? { ["plan:" + d.de]: codigo } : {}) });
+      return { ok: true, codigo };
+    }
+    if (d.que === "sesion") {
+      const p = await leer(await st.get("pses:" + d.sesion));
+      return p ? { codigo: p.codigo, negocio: p.negocio } : {};
+    }
+    if (d.que === "cancelar") {
+      const p = await leer(await st.get("psub:" + d.sub));
+      if (p) await st.put("pcod:" + p.codigo, { ...p, estado: "cancelado", hasta: Date.now() });
+      return { ok: !!p };
+    }
+    if (d.que === "paso") {
+      let p = await leer(await st.get("plan:" + d.de));
+      if (!p && d.codigo && (p = await leer(d.codigo))) await st.put("plan:" + d.de, p.codigo);  // pagó con otro número: su código lo trae
+      if (!p || p.estado === "cancelado" || p.estado === "meta_ok") return {};
+      if (p.estado === "pagado") {
+        await st.put("pcod:" + p.codigo, { ...p, estado: "meta_pedida" });
+        return { paso: "meta", negocio: p.negocio };
+      }
+      if (!d.meta) return { paso: "esperando_meta" };
+      await st.put("pcod:" + p.codigo, { ...p, estado: "meta_ok", meta: d.meta, meta_de: d.de, meta_en: Date.now() });
+      return { paso: "meta_ok" };
+    }
+    return { error: "no existe" };
+  }
   async fetch(request) {
     const url = new URL(request.url), st = this.state.storage;
     if (url.pathname === "/leer") return Response.json((await st.get("datos")) || {});
@@ -839,6 +951,7 @@ export class Caja {
       }
       return Response.json({ ok: true, seq, visto, avisar });
     }
+    if (url.pathname === "/ruben/plan") return Response.json(await this.plan(await request.json()));
     if (url.pathname === "/ruben/lead") {  // ¿este número le escribió en las últimas 24 h?
       const { de } = await request.json();
       const t = ((await st.get("leads")) || {})[de];

@@ -70,6 +70,7 @@ export default function Info() {
             <ul className="incluye">
               {PLAN.map(([t, d]) => <li key={t}><b>{t}.</b> {d}</li>)}
             </ul>
+            <p>Aquí corremos misiones. Al pagar, abres WhatsApp y Rubén te da la primera: tu meta, en un audio de un minuto.</p>
             <p>Cancelas cuando quieras y te devolvemos lo que no usaste, proporcional y sin preguntas.</p>
             <a className="boton" href={PAGO_PLAN} target="_blank" rel="noopener">Pagar 88 USD {FLECHA}</a>
           </article>

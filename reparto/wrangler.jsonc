@@ -2,7 +2,8 @@
   // El reparto de Rubén · reparto.turuben.cl: /relay, /ruben/*, /telegram, /conectar, /pin (src/worker.js).
   // Deploy: cd reparto && npx wrangler deploy.
   // Secretos: META_APP_SECRET (conectar, la app "El Taller Con JP"), RUBEN_WA_TOKEN (usuario del sistema con
-  //   whatsapp_business_messaging; los computadores nunca lo tienen), RUBEN_TG_TOKEN (@elgalponderubenbot), RUBEN_TG_SECRETO.
+  //   whatsapp_business_messaging; los computadores nunca lo tienen), RUBEN_TG_TOKEN (@elgalponderubenbot), RUBEN_TG_SECRETO,
+//   STRIPE_WEBHOOK_SECRET (el webhook de Stripe de Anky, Inc. → POST /stripe).
   "name": "ruben",
   "main": "src/worker.js",
   "compatibility_date": "2026-08-18",
@@ -28,8 +29,11 @@
     // Rubén: su Phone number ID en la API. RUBEN_CLIENTE_PROPIO: el cliente del computador de El Taller (ahí llega quien
     // escribe sin ser dueño de nadie), hasta que se instale uno con RUBEN_CUENTA_PROPIA (la cuenta de El Taller).
     "RUBEN_PNID": "1457036210825406",
-    // RUBEN_WA "0": Rubén no contesta por WhatsApp (rubenTexto), solo por Telegram.
-    "RUBEN_WA": "0",
+    // RUBEN_WA "0": Rubén no contesta por WhatsApp (rubenTexto), solo por Telegram. "1" desde el 2026-12-11 (Meta levantó
+    // el bloqueo; JP lo vuelve a prender para el Plan Rubén). Va junto con RUBEN_WA del Worker el-taller (jpfraneto.com/os/web).
+    "RUBEN_WA": "1",
+    // El link de pago del Plan Rubén en Stripe (Anky, Inc.): su pago abre la línea del plan (POST /stripe).
+    "STRIPE_PLAN_LINK": "plink_1UlZObJCauDLnnPmy1W8eu63",
     "RUBEN_CLIENTE_PROPIO": "9xukb1ACO7g7-G5JMTs_8-Kw",
     "RUBEN_CUENTA_PROPIA": "jpbrOUeA0fE9dA",
     "CF_ACCOUNT_ID": "5bb865f8b42a99f5d99df8d803744923",  // las direcciones <nombre>.turuben.cl (POST /direccion); el secreto CF_API_TOKEN

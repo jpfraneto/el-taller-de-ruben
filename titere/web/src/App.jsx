@@ -13,6 +13,34 @@ const SISTEMAS = [
 
 const AVANZA = { empezo: 12, python: 38, git: 52, taller: 70, arranca: 90 };
 
+// Después de pagar el Plan Rubén, Stripe vuelve aquí con ?pago=<sesión>. Un solo paso: abrir WhatsApp con Rubén, con el
+// texto ya escrito (su código PLAN-XXXX, para que Rubén lo reconozca aunque escriba desde otro número). Ver reparto «El Plan Rubén».
+const PAGO = new URLSearchParams(location.search).get("pago") || "";
+const RUBEN_WA = "56948455809";
+
+function Pagado() {
+  const [d, setD] = useState({});
+  useEffect(() => {
+    let vivo = true, n = 0;
+    (async function mirar() {  // Stripe avisa al reparto en unos segundos: mira cada 2 s, un minuto
+      try {
+        const r = await (await fetch("https://reparto.turuben.cl/pago?s=" + encodeURIComponent(PAGO), { cache: "no-store" })).json();
+        if (vivo && r.listo) return setD(r);
+      } catch {}
+      if (vivo && ++n < 30) setTimeout(mirar, 2000);
+    })();
+    return () => { vivo = false; };
+  }, []);
+  const texto = "Hola Rubén, ya pagué el Plan Rubén" + (d.codigo ? ` (${d.codigo})` : "") + ".";
+  return (
+    <section className="linea pagado" aria-label="Tu primera misión">
+      <p className="hecho">Pagaste ✓{d.negocio ? " · " + d.negocio : ""}</p>
+      <p>Tu primera misión empieza en WhatsApp. Abre el chat con Rubén y manda el mensaje que ya está escrito.</p>
+      <a className="boton" href={`https://wa.me/${d.wa || RUBEN_WA}?text=${encodeURIComponent(texto)}`}>Abrir WhatsApp con Rubén</a>
+    </section>
+  );
+}
+
 export default function App() {
   const [os, setOs] = useState(OS_INICIAL);
   const [copiado, setCopiado] = useState(false);
@@ -29,6 +57,7 @@ export default function App() {
     return () => o.disconnect();
   }, []);
 
+  useEffect(() => { if (PAGO) cabeza.current.listo(); }, []);
   useEffect(() => seguirAvance((d) => {
     setAv(d);
     if (d.paso === "listo" || d.paso === "servidor") cabeza.current.listo();
@@ -59,9 +88,9 @@ export default function App() {
           </Canvas>
         </div>
         <div className="capa">
-          <h1>crea a tu rubén</h1>
+          <h1>{PAGO ? "bienvenido al plan" : "crea a tu rubén"}</h1>
           <div />
-          <section className="linea" aria-label="Instalar Rubén">
+          {PAGO ? <Pagado /> : <section className="linea" aria-label="Instalar Rubén">
             <div className="sos" role="group" aria-label="Tu sistema">
               {SISTEMAS.map((s) => (
                 <button key={s.os} aria-pressed={os === s.os} onClick={() => setOs(s.os)}>
@@ -82,7 +111,7 @@ export default function App() {
                 : p && PASOS[p] ? <>{PASOS[p]}{AVANZA[p] && <div className="barra"><i style={{ width: AVANZA[p] + "%" }} /></div>}</>
                 : MOVIL ? "Pégala en el Terminal de tu computador." : null}
             </div>
-          </section>
+          </section>}
           <a className="bajar" href="#precio">cuánto cuesta ↓</a>
         </div>
       </header>
