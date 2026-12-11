@@ -91,6 +91,10 @@ h1 { margin: clamp(10px, 5vh, 72px) 0 0; text-align: center; color: var(--crema)
 .precio h3 { display: flex; align-items: center; gap: 8px; margin: 0; }
 .pronto { padding: 2px 8px; border-radius: 999px; background: rgba(224, 184, 120, .16); color: #e0b878; font: 500 12px var(--mono); }
 .monto { color: var(--crema) !important; font: 800 40px/1.1 var(--titulo) !important; font-variation-settings: "SOFT" 100, "opsz" 144; }
+.incluye { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 10px; }
+.incluye li { position: relative; padding-left: 20px; font-size: 15px; color: var(--crema-2); }
+.incluye li::before { content: ""; position: absolute; left: 2px; top: .55em; width: 7px; height: 7px; border-radius: 50%; background: #e0b878; }
+.incluye b { color: var(--crema); font-weight: 600; }
 .monto small { font: 500 16px var(--sans); color: var(--crema-2); }
 .boton { margin-top: auto; align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 999px;
   background: var(--crema); color: #2a1d12; font: 600 15px var(--sans); text-decoration: none; }

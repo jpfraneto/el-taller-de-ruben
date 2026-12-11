@@ -24,6 +24,13 @@ const SEGURO = [
   ["Se actualiza solo", "Solo acepta paquetes firmados por El Taller."],
 ];
 
+// Lo que compran los 88 (JP, 2026-12-11): que Rubén ande, WhatsApp y avanzar. Se vende a mano a los primeros 5 antes de automatizar.
+const PLAN = [
+  ["Lo mantenemos andando", "Si tu computador se duerme, tu IA llega a su límite o algo se rompe, lo vemos y lo arreglamos. Tú no ves errores."],
+  ["Rubén en WhatsApp", "Le escribes donde ya hablas con todos."],
+  ["Una misión a la semana", "Una meta concreta para tu negocio. Rubén te acompaña hasta lograrla y El Taller revisa cómo va."],
+];
+
 const PREGUNTAS = [
   ["¿Tengo que saber programar?", "No. Pegas una línea una vez y después todo es con botones y por Telegram."],
   ["¿Qué computador necesito?", "Un Mac, un PC con Windows 10 u 11, o un servidor Linux (Ubuntu o Debian). En Windows todavía no hay caja: igual solo tú das órdenes, y lo que no se deshace espera tu sí."],
@@ -71,13 +78,17 @@ export default function Info() {
           <article className="precio destacado">
             <h3>Rubén</h3>
             <p className="monto">Gratis</p>
-            <p>Todo lo de esta página. Lo único que pagas es tu IA (Claude o ChatGPT, desde unos 20 USD al mes), directo a quien te la vende.</p>
+            <p>Lo instalas tú y le hablas por Telegram. Lo único que pagas es tu IA (Claude o ChatGPT, desde unos 20 USD al mes), directo a quien te la vende.</p>
             <a className="boton" href="#">Crea a tu Rubén</a>
           </article>
           <article className="precio">
-            <h3>Plan Rubén <span className="pronto">pronto</span></h3>
+            <h3>Plan Rubén <span className="pronto">primeros 5</span></h3>
             <p className="monto">88 USD<small>/mes</small></p>
-            <p>Un solo plan mensual. Si te vas, te devolvemos lo que no usaste, proporcional y sin preguntas.</p>
+            <ul className="incluye">
+              {PLAN.map(([t, d]) => <li key={t}><b>{t}.</b> {d}</li>)}
+            </ul>
+            <p>Si te vas, te devolvemos lo que no usaste, proporcional y sin preguntas.</p>
+            <a className="boton" href="https://ig.me/m/eltallerconjp" target="_blank" rel="noopener">Lo quiero {FLECHA}</a>
           </article>
           <article className="precio">
             <h3>El Taller con JP</h3>
