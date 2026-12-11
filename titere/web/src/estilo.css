@@ -99,6 +99,8 @@ h1 { margin: clamp(10px, 5vh, 72px) 0 0; text-align: center; color: var(--crema)
 .boton { margin-top: auto; align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 999px;
   background: var(--crema); color: #2a1d12; font: 600 15px var(--sans); text-decoration: none; }
 .boton.suave { background: rgba(244, 236, 216, .1); color: var(--crema); }
+.mas { align-self: flex-start; color: var(--crema-2); font-size: 14px; }
+.letra { margin-top: 18px; color: var(--crema-2); font-size: 13px; }
 .boton:hover { filter: brightness(1.06); }
 .boton svg, .repo > svg:last-child { width: 18px; height: 18px; }
 

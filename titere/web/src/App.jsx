@@ -83,7 +83,7 @@ export default function App() {
                 : MOVIL ? "Pégala en el Terminal de tu computador." : null}
             </div>
           </section>
-          <a className="bajar" href="#que-es">qué es rubén ↓</a>
+          <a className="bajar" href="#precio">cuánto cuesta ↓</a>
         </div>
       </header>
       <Info />

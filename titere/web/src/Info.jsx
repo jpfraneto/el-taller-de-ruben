@@ -2,6 +2,9 @@
 // Corto y para dueños de negocio: lo técnico va en «el código» y en las preguntas.
 
 const REPO = "https://github.com/jpfraneto/el-taller-de-ruben";
+// Links de pago de Stripe (Anky, Inc.). El del Plan se cierra solo a las 5 ventas.
+const PAGO_PLAN = "https://buy.stripe.com/5kQ28s6CJ9b6aQg03QaVa03";
+const PAGO_TALLER = "https://buy.stripe.com/aFa5kEd17gDy9McbMyaVa02";
 
 const HACE = [
   ["Tu página", "La cambia cuando se lo pides y la publica cuando dices que sí. También la conecta a tu dominio."],
@@ -48,6 +51,41 @@ const GITHUB = <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><
 export default function Info() {
   return (
     <main className="info">
+      <section id="precio" className="bloque">
+        <p className="ceja">cuánto cuesta</p>
+        <h2>Elige cómo tener a tu Rubén.</h2>
+        <p className="bajada">
+          Precios en dólares, con tarjeta. Tu IA (Claude o ChatGPT, desde 20 USD al mes) la pagas aparte, directo a quien te la vende.
+        </p>
+        <div className="precios">
+          <article className="precio">
+            <h3>Rubén</h3>
+            <p className="monto">Gratis</p>
+            <p>Lo instalas tú en tu computador y le hablas por Telegram. Todo lo que hace Rubén, sin pagarnos nada.</p>
+            <a className="boton suave" href="#">Crea a tu Rubén</a>
+          </article>
+          <article className="precio destacado">
+            <h3>Plan Rubén <span className="pronto">5 cupos</span></h3>
+            <p className="monto">88 USD<small>/mes</small></p>
+            <ul className="incluye">
+              {PLAN.map(([t, d]) => <li key={t}><b>{t}.</b> {d}</li>)}
+            </ul>
+            <p>Cancelas cuando quieras y te devolvemos lo que no usaste, proporcional y sin preguntas.</p>
+            <a className="boton" href={PAGO_PLAN} target="_blank" rel="noopener">Pagar 88 USD {FLECHA}</a>
+          </article>
+          <article className="precio">
+            <h3>El Taller con JP</h3>
+            <p className="monto">1618 USD<small>/30 días</small></p>
+            <p>Un mes trabajando 1:1 con JP en tu negocio, junto a tu Rubén. Hay 6 cupos al mes.</p>
+            <a className="boton" href={PAGO_TALLER} target="_blank" rel="noopener">Pagar 30 días {FLECHA}</a>
+            <a className="mas" href="https://ig.me/m/eltallerconjp" target="_blank" rel="noopener">¿Dudas? Escríbele a JP</a>
+          </article>
+        </div>
+        <p className="letra">
+          Pagas en Stripe, a nombre de Anky, Inc. (EE. UU.), la empresa de JP. En tu cartola aparece como «TURUBEN PLAN RUBEN» o «ANKY, INC.».
+        </p>
+      </section>
+
       <section id="que-es" className="bloque">
         <p className="ceja">qué es rubén</p>
         <h2>Un ayudante con IA que trabaja en tu negocio.</h2>
@@ -69,34 +107,6 @@ export default function Info() {
         <ul className="seguro">
           {SEGURO.map(([t, d]) => <li key={t}><h3>{t}</h3><p>{d}</p></li>)}
         </ul>
-      </section>
-
-      <section id="precio" className="bloque">
-        <p className="ceja">cuánto cuesta</p>
-        <h2>Rubén es gratis. Pagas tu IA.</h2>
-        <div className="precios">
-          <article className="precio destacado">
-            <h3>Rubén</h3>
-            <p className="monto">Gratis</p>
-            <p>Lo instalas tú y le hablas por Telegram. Lo único que pagas es tu IA (Claude o ChatGPT, desde unos 20 USD al mes), directo a quien te la vende.</p>
-            <a className="boton" href="#">Crea a tu Rubén</a>
-          </article>
-          <article className="precio">
-            <h3>Plan Rubén <span className="pronto">primeros 5</span></h3>
-            <p className="monto">88 USD<small>/mes</small></p>
-            <ul className="incluye">
-              {PLAN.map(([t, d]) => <li key={t}><b>{t}.</b> {d}</li>)}
-            </ul>
-            <p>Si te vas, te devolvemos lo que no usaste, proporcional y sin preguntas.</p>
-            <a className="boton" href="https://ig.me/m/eltallerconjp" target="_blank" rel="noopener">Lo quiero {FLECHA}</a>
-          </article>
-          <article className="precio">
-            <h3>El Taller con JP</h3>
-            <p className="monto">30 días<small> 1:1</small></p>
-            <p>Un mes trabajando con JP en tu negocio, junto a tu Rubén. Hay 6 cupos al mes.</p>
-            <a className="boton suave" href="https://instagram.com/eltallerconjp" target="_blank" rel="noopener">Escríbele {FLECHA}</a>
-          </article>
-        </div>
       </section>
 
       <section id="codigo" className="bloque codigo">
