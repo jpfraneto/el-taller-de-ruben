@@ -18,8 +18,10 @@ import base64
 import difflib
 import hashlib
 import hmac
+import html
 import itertools
 import json
+import mimetypes
 import os
 import re
 import secrets
@@ -46,7 +48,7 @@ try:  # el bot propio del dueño (0.15). Mismo cuidado que hilo.py: un copiador 
 except ImportError:
     telegram = None
 
-VERSION = "0.17.1"
+VERSION = "0.18.0"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -565,10 +567,11 @@ WA_MIME = {".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jpeg
 WA_TEXTO = {".txt", ".md", ".csv", ".json", ".html", ".htm", ".css", ".js", ".py", ".svg", ".xml", ".yml", ".yaml", ".jsonc"}
 
 
-def archivo_para_dueno(c, ruta, tope=ARCHIVO_MAX):
+def archivo_para_dueno(c, ruta, tope=ARCHIVO_MAX, cualquiera=False):
     """(ruta real, mime) de un archivo que Ruben le quiere mandar al dueño, o ValueError con el porqué. Solo de lo que
     Ruben puede leer (el negocio, los proyectos, el sistema), nunca un secreto, y que WhatsApp lo acepte. tope: lo que
-    aguanta el canal (0: lo dice el canal; Telegram tiene el suyo, 50 MB o 2 GB con su servidor propio)."""
+    aguanta el canal (0: lo dice el canal; Telegram tiene el suyo, 50 MB o 2 GB con su servidor propio). cualquiera: no
+    pasa por WhatsApp (va por un link a su computador), así que sirve cualquier tipo (un .mov)."""
     ruta = os.path.expanduser(ruta.strip().strip("`'\"«»"))
     ruta = os.path.realpath(ruta if os.path.isabs(ruta) else os.path.join(carpeta(c), ruta))
     dentro = lambda d: ruta == d or ruta.startswith(d.rstrip(os.sep) + os.sep)  # noqa: E731
@@ -581,6 +584,8 @@ def archivo_para_dueno(c, ruta, tope=ARCHIVO_MAX):
         raise ValueError("pesa más de %d MB" % (tope >> 20))
     ext = os.path.splitext(ruta)[1].lower()
     mime = WA_MIME.get(ext) or ("text/plain" if ext in WA_TEXTO else "")
+    if not mime and cualquiera:
+        mime = mimetypes.guess_type(ruta)[0] or "application/octet-stream"
     if not mime:
         raise ValueError("WhatsApp no acepta archivos %s" % (ext or "sin extensión"))
     return ruta, mime
@@ -588,7 +593,18 @@ def archivo_para_dueno(c, ruta, tope=ARCHIVO_MAX):
 
 def wa_archivo(c, a, ruta):
     """Le manda al dueño un archivo (PDF, foto, video, audio, documento). Con Rubén lo sube el reparto, que solo se lo
-    deja mandar a un dueño de este computador; con número propio, directo a Meta."""
+    deja mandar a un dueño de este computador; con número propio, directo a Meta. Un video de más de 16 MB (WhatsApp lo
+    mandaría como documento, o no pasa de los 40 MB) o lo que WhatsApp no acepta va por un link para bajarlo entero de su
+    computador (2026-12-12: la Fran de Campo y Mar editó su primer reel por WhatsApp y el final tiene que llegar en alta)."""
+    real, mime = archivo_para_dueno(c, ruta, tope=0, cualquiera=True)
+    peso = os.path.getsize(real)
+    if (mime.startswith("video/") and peso > 16 << 20) or peso > ARCHIVO_MAX or mime not in set(WA_MIME.values()) | {"text/plain"}:
+        nombre = os.path.basename(real)
+        enlace = enlace_nuevo(c, "bajar", ruta=real, nombre=nombre, mime=mime)
+        if enlace:
+            enviar(c, "whatsapp", a, "Tu %s en calidad completa (%s, %s):\n%s\nLo bajas directo de tu computador; el link sirve %d días."
+                   % ("video" if mime.startswith("video/") else "archivo", nombre, megas(peso), enlace, ENLACE_BAJAR_VIDA // 86400))
+            return nombre
     ruta, mime = archivo_para_dueno(c, ruta)
     nombre = os.path.basename(ruta)
     with open(ruta, "rb") as f:
@@ -2142,6 +2158,7 @@ CONFIRMAR_VIGENCIA = 6 * 3600  # un sí sirve para lo que Ruben preguntó en las
 SISTEMA = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?SISTEMA\s*:\s*(.+?)[*_`\s]*$", re.M)  # cambiar el sistema: pide el PIN
 ARCHIVO = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?ARCHIVO\s*:\s*(.+?)\s*$", re.M)  # mandarle un archivo al dueño
 APP_MARCA = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?APP[*_`\s]*$", re.M)  # el dueño quiere la app: El Taller le manda el link
+SUBIR_MARCA = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?SUBIR[*_`\s]*$", re.M)  # un link para mandar videos en calidad completa
 SILENCIO = "(silencio)"  # lo que responde Rubén en un grupo cuando el mensaje no era para él
 OTRO_RUBEN = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?OTRO\s+RUB[EÉ]N\s*:\s*(.+?)[*_`\s]*$", re.M)  # el dueño quiere otro Rubén
 PIN_VIGENCIA = 15 * 60
@@ -2543,8 +2560,10 @@ def texto_del_dueno(c, partes):
             try:
                 rel = bajar_media(c, media)
                 dijo = transcribir(os.path.join(carpeta(c), rel)) if media["tipo"] == "audio" else ""
-                t = t.replace("[%s]" % nombre, "[%s que mandó, guardada en %s%s]" % (
-                    nombre, rel, ". El Taller lo pasó a texto; dice: «%s»" % dijo if dijo else ""), 1)
+                t = t.replace("[%s]" % nombre, "[%s que mandó, guardada en %s%s%s]" % (
+                    nombre, rel, ". El Taller lo pasó a texto; dice: «%s»" % dijo if dijo else "",
+                    ". Llegó por WhatsApp, que comprime los videos: si es para un reel o algo que se publica, ofrécele "
+                    "mandarlo en calidad completa (>> SUBIR)" if media["tipo"] == "video" and media.get("canal", "whatsapp") == "whatsapp" else ""), 1)
                 evento("Guardé %s del dueño en %s%s" % (nombre, rel, " (transcrito)" if dijo else ""))
             except Exception as e:  # noqa: BLE001
                 t = t.replace("[%s]" % nombre, "[%s que mandó y que no pude bajar: %s]" % (nombre, e), 1)
@@ -2654,7 +2673,8 @@ def atender(m):
         archivos = [x.strip() for x in ARCHIVO.findall(crudo)][:5] if not cliente else []
         otro = [x.strip() for x in OTRO_RUBEN.findall(crudo)] if not cliente else []
         pide_app = bool(APP_MARCA.search(crudo)) and not cliente
-        crudo = APP_MARCA.sub("", crudo)
+        pide_subir = bool(SUBIR_MARCA.search(crudo)) and not cliente and m["canal"] != "app"
+        crudo = SUBIR_MARCA.sub("", APP_MARCA.sub("", crudo))
         respuesta = para_chat(OTRO_RUBEN.sub("", ARCHIVO.sub("", SISTEMA.sub("", CONFIRMAR.sub("", AVISO.sub("", crudo))))), m["canal"])
         if respuesta.strip().strip("*_").lower() == SILENCIO:  # en un grupo, lo que no era para él: no se manda nada
             respuesta = ""
@@ -2666,6 +2686,12 @@ def atender(m):
                 ("Tu app de Rubén: %s\nÁbrelo en tu teléfono (sirve una vez, por 30 minutos). En iPhone: toca Compartir → «Agregar a "
                  "inicio» y abre Rubén desde ahí." % enlace) if enlace else
                 "Tu app todavía no tiene dirección: la estoy preparando y te aviso apenas esté.")
+        if pide_subir:
+            enlace = enlace_nuevo(cargar(), "subir", canal=m["canal"], a=m["a"])
+            respuesta = (respuesta + "\n\n" if respuesta else "") + (
+                ("Para mandarme tus videos en calidad completa (sin que el chat los comprima): %s\nSirve por %d horas, para los "
+                 "que quieras." % (enlace, ENLACE_SUBIR_VIDA // 3600)) if enlace else
+                "El link para mandarme videos en alta todavía no está: lo estoy preparando y te aviso apenas esté.")
         if cambio:
             original = "\n\n".join(x["texto"] for x in m["partes"] if not m.get("sistema"))
             respuesta = (respuesta + "\n\n" if respuesta else "") + pedir_pin(c, m, cambio[-1][:300], original)
@@ -2696,7 +2722,7 @@ def atender(m):
                 else:
                     nombre = wa_archivo(cargar(), m["a"], ruta)
                 evento("Le mandé al dueño %s" % ruta)
-                anotar("entregas.jsonl", id=secrets.token_hex(5), ruta=archivo_para_dueno(cargar(), ruta, tope=0)[0], nombre=nombre, canal=m["canal"])
+                anotar("entregas.jsonl", id=secrets.token_hex(5), ruta=archivo_para_dueno(cargar(), ruta, tope=0, cualquiera=True)[0], nombre=nombre, canal=m["canal"])
                 respuesta += "\n\n[archivo: %s]" % nombre
             except Exception as e:  # noqa: BLE001
                 evento("No pude mandarle %s: %s" % (ruta, e), "error")
@@ -4964,6 +4990,8 @@ APP_SUBIDAS = os.path.join(PRIV, "subidas")        # lo que va llegando a pedazo
 APP_CODIGO_VIDA = 30 * 60                          # alcanza para abrir el link, agregarlo a inicio y abrirlo desde ahí
 APP_PEDAZO = 16 << 20                              # Cloudflare corta los cuerpos de más de 100 MB: se sube de a 16 MB
 APP_ARCHIVO_MAX = 8 << 30
+ENLACE_BAJAR_VIDA = 7 * 86400                      # el video final en alta: lo baja cuando pueda
+ENLACE_SUBIR_VIDA = 24 * 3600                      # subir originales: para la sesión de grabación de ese día
 _app_cerrojo = threading.Lock()
 _app_nuevo = threading.Condition()
 _app_fallas = {"desde": 0.0, "n": 0}
@@ -4978,6 +5006,7 @@ def app_leer():
         e = {}
     e.setdefault("codigos", [])
     e.setdefault("dispositivos", [])
+    e.setdefault("enlaces", [])
     return e
 
 
@@ -5007,6 +5036,43 @@ def app_enlace(c):
     """El link para emparejar un teléfono, o "" si su dirección todavía no está."""
     url = (c.get("direccion") or {}).get("url")
     return "%s/app/?e=%s" % (url, app_codigo()) if url else ""
+
+
+def megas(n):
+    return "%.1f GB" % (n / (1 << 30)) if n >= 1 << 30 else "%d MB" % max(1, round(n / (1 << 20)))
+
+
+def enlace_nuevo(c, tipo, **datos):
+    """Un link por el chat, sin emparejar la app (2026-12-12, la Fran de Campo y Mar edita sus reels por WhatsApp, que
+    comprime los videos): "bajar" un archivo entero desde su computador (vive ENLACE_BAJAR_VIDA), o "subir" videos en
+    calidad completa que le llegan a Rubén en la misma conversación (canal, a; vive ENLACE_SUBIR_VIDA). "" si su
+    dirección todavía no está."""
+    url = (c.get("direccion") or {}).get("url")
+    if not url:
+        return ""
+    t = secrets.token_urlsafe(18)
+    vida = ENLACE_BAJAR_VIDA if tipo == "bajar" else ENLACE_SUBIR_VIDA
+    with _app_cerrojo:
+        e = app_leer()
+        e["enlaces"] = [x for x in e["enlaces"] if x["vence"] > time.time()][-199:] + [dict(datos, h=_h(t), tipo=tipo, vence=time.time() + vida)]
+        app_guardar(e)
+    return "%s/app/%s/%s" % (url, "v" if tipo == "bajar" else "s", t)
+
+
+def enlace_vivo(t, tipo):
+    if not re.fullmatch(r"[\w-]{20,40}", t or ""):
+        return None
+    h = _h(t)
+    return next((x for x in app_leer()["enlaces"] if x["tipo"] == tipo and x["vence"] > time.time() and hmac.compare_digest(x["h"], h)), None)
+
+
+def app_permiso(h, subir=False):
+    """El teléfono emparejado (su llave), o, solo para subir, un link de subida vivo ("Bearer s:<link>")."""
+    llave = (h.headers.get("Authorization") or "").replace("Bearer ", "", 1).strip()
+    if subir and llave.startswith("s:"):
+        x = enlace_vivo(llave[2:], "subir")
+        return dict(x, enlace=True) if x else None
+    return app_dispositivo(llave)
 
 
 def app_canjear(codigo, nombre):
@@ -5153,13 +5219,21 @@ def app_terminar_subida(c, sid, nota="", mision=""):
     tipo = "image" if mime.startswith("image/") else "video" if mime.startswith("video/") else "audio" if mime.startswith("audio/") else "document"
     ext = (os.path.splitext(m["nombre"])[1][:8] or EXT.get(mime) or "").lower()
     nombre = re.sub(r"[^\w.-]+", "-", os.path.splitext(m["nombre"])[0])[:60].strip("-")
-    dia = os.path.join(*([c["negocio"]["entrada"]] if c["negocio"].get("entrada") else ["negocio", "material", "app"]), time.strftime("%Y-%m-%d"))
+    por = m.get("enlace")  # subió con un link que le mandó Rubén por su chat: la respuesta va por ese chat
+    dia = os.path.join(*([c["negocio"]["entrada"]] if c["negocio"].get("entrada") else ["negocio", "material", por["canal"] if por else "app"]),
+                       time.strftime("%Y-%m-%d"))
     os.makedirs(os.path.join(carpeta(c), dia), exist_ok=True)
     rel = os.path.join(dia, "%s-%s%s%s" % (time.strftime("%H%M%S"), MEDIA_NOMBRE.get(tipo, "archivo"), "-" + nombre if nombre else "", ext))
     shutil.move(parte, os.path.join(carpeta(c), rel))
     os.remove(os.path.join(APP_SUBIDAS, sid + ".json"))
     rel = rel.replace(os.sep, "/")
-    evento("Llegó por la app: %s (%d MB)" % (rel, m["peso"] >> 20))
+    evento("Llegó por %s: %s (%d MB)" % ("un link de subida" if por else "la app", rel, m["peso"] >> 20))
+    if por:
+        texto = "[%s]%s\n[El Taller] Lo subió en calidad completa con el link que le mandaste (el original, sin la compresión del chat)." % (
+            MEDIA_NOMBRE.get(tipo, "archivo"), ("\n" + nota) if nota else "")
+        anotar("conversacion.jsonl", de="dueno", canal=por["canal"], texto=texto)
+        encolar(por["canal"], por["a"], "dueno", "s:" + sid, texto, {"tipo": tipo, "canal": "app", "ruta": rel, "mime": mime, "nombre": m["nombre"]})
+        return rel
     app_mensaje("tu", nota, adjunto={"id": sid, "ruta": os.path.join(carpeta(c), rel), "nombre": m["nombre"], "mime": mime, "peso": m["peso"]})
     texto = "[%s]%s" % (MEDIA_NOMBRE.get(tipo, "archivo"), ("\n" + nota) if nota else "")
     if mision:
@@ -5180,8 +5254,9 @@ def app_estado(c):
             "meta": w["meta"], "misiones": w["misiones"][-60:], "pedazo": APP_PEDAZO, "encendido": bool(c["encendido"])}
 
 
-def app_servir_archivo(h, ruta, mime):
-    """Un archivo desde el disco, de a pedazos y con Range (el video del teléfono lo pide así para poder adelantarlo)."""
+def app_servir_archivo(h, ruta, mime, bajar=""):
+    """Un archivo desde el disco, de a pedazos y con Range (el video del teléfono lo pide así para poder adelantarlo).
+    bajar: el nombre con que se descarga (si no, el teléfono lo muestra)."""
     peso = os.path.getsize(ruta)
     desde, hasta = 0, peso - 1
     r = re.match(r"bytes=(\d*)-(\d*)$", h.headers.get("Range", ""))
@@ -5195,6 +5270,8 @@ def app_servir_archivo(h, ruta, mime):
     h.send_header("Content-Length", str(hasta - desde + 1))
     h.send_header("Accept-Ranges", "bytes")
     h.send_header("Cache-Control", "private, max-age=3600")
+    if bajar:
+        h.send_header("Content-Disposition", "attachment; filename*=UTF-8''%s" % urllib.parse.quote(bajar))
     if r:
         h.send_header("Content-Range", "bytes %d-%d/%d" % (desde, hasta, peso))
     h.end_headers()
@@ -5244,6 +5321,29 @@ def app_get(h, u):
                                  "scope": "/app/", "display": "standalone", "background_color": "#ece3cf", "theme_color": "#2c3592",
                                  "icons": [{"src": "/app/icono.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}]},
                            "application/manifest+json")
+    m = re.match(r"^/app/v/([\w-]+)(/archivo)?$", u.path)
+    if m:  # un link de "bajar" que le mandó Rubén por el chat: la página con el video, y el archivo entero
+        x = enlace_vivo(m.group(1), "bajar")
+        if (not x or not os.path.isfile(x["ruta"])) and m.group(2):
+            return h.responder(404, {"error": "no existe"})
+        if not x or not os.path.isfile(x["ruta"]):
+            return app_pagina(h, "enlace.html", "text/html; charset=utf-8", [(b"{{TITULO}}", "Este link ya no sirve".encode()),
+                              (b"{{CUERPO}}", "<p>Pídele a Rubén que te lo mande de nuevo.</p>".encode())])
+        if m.group(2):
+            return app_servir_archivo(h, x["ruta"], x.get("mime"), x["nombre"] if q.get("bajar") else "")
+        n, t = html.escape(x["nombre"]), m.group(1)  # (la página es /app/v/<link>: lo relativo parte de /app/v/)
+        ver = ('<video src="%s/archivo" controls playsinline preload="metadata"></video>' % t if (x.get("mime") or "").startswith("video/") else
+               '<img src="%s/archivo" alt="">' % t if (x.get("mime") or "").startswith("image/") else "")
+        return app_pagina(h, "enlace.html", "text/html; charset=utf-8", [(b"{{TITULO}}", n.encode()), (b"{{CUERPO}}", (
+            '%s<p class="peso">%s · calidad completa</p><a class="boton" href="%s/archivo?bajar=1" download="%s">Descargar</a>'
+            '<p class="ayuda">En iPhone: después de descargar, ábrelo en Archivos → Compartir → Guardar video.</p>'
+            % (ver, megas(os.path.getsize(x["ruta"])), t, n)).encode())])
+    m = re.match(r"^/app/s/([\w-]+)$", u.path)
+    if m:  # un link de "subir": la página para mandarle originales a Rubén
+        if not enlace_vivo(m.group(1), "subir"):
+            return app_pagina(h, "enlace.html", "text/html; charset=utf-8", [(b"{{TITULO}}", "Este link ya no sirve".encode()),
+                              (b"{{CUERPO}}", "<p>Pídele a Rubén uno nuevo para mandarle tus videos.</p>".encode())])
+        return app_pagina(h, "subir.html", "text/html; charset=utf-8", [(b"{{ENLACE}}", m.group(1).encode())])
     m = re.match(r"^/app/api/archivo/([0-9a-f]{12,16})$", u.path)
     if m:  # con su link firmado (un <video> no manda la llave)
         d_ = next((x for x in app_leer()["dispositivos"] if x["id"] == q.get("d")), None)
@@ -5253,7 +5353,8 @@ def app_get(h, u):
         if not x or not os.path.isfile(x["ruta"]):
             return h.responder(404, {"error": "no existe"})
         return app_servir_archivo(h, x["ruta"], x.get("mime"))
-    disp = app_dispositivo((h.headers.get("Authorization") or "").replace("Bearer ", "", 1).strip())
+    m = re.match(r"^/app/api/subir/([0-9a-f]{16})$", u.path)
+    disp = app_permiso(h, subir=bool(m))
     if not disp:
         return h.responder(401, {"error": "emparejar"})
     c = cargar()
@@ -5261,7 +5362,6 @@ def app_get(h, u):
         return h.responder(200, app_estado(c))
     if u.path == "/app/api/mensajes":
         return h.responder(200, {"mensajes": app_mensajes(disp, float(q.get("desde") or 0), q.get("esperar") == "1")})
-    m = re.match(r"^/app/api/subir/([0-9a-f]{16})$", u.path)
     if m:
         p = os.path.join(APP_SUBIDAS, m.group(1) + ".parte")
         return h.responder(200, {"recibido": os.path.getsize(p) if os.path.exists(p) else 0})
@@ -5276,7 +5376,7 @@ def app_post(h, u):
             return h.responder(400, {"error": "json"})
         llave = app_canjear(str(d.get("codigo") or ""), str(d.get("nombre") or ""))
         return h.responder(200, {"llave": llave}) if llave else h.responder(403, {"error": "Este código ya no sirve: pídele otro a Rubén"})
-    disp = app_dispositivo((h.headers.get("Authorization") or "").replace("Bearer ", "", 1).strip())
+    disp = app_permiso(h, subir=bool(re.match(r"^/app/api/subir(/[0-9a-f]{16}/fin)?$", u.path)))
     if not disp:
         return h.responder(401, {"error": "emparejar"})
     c = cargar()
@@ -5319,7 +5419,8 @@ def app_post(h, u):
             return h.responder(507, {"error": "Tu computador no tiene espacio para este archivo"})
         sid = secrets.token_hex(8)
         with open(os.path.join(APP_SUBIDAS, sid + ".json"), "w", encoding="utf-8") as f:
-            json.dump({"nombre": nombre, "peso": peso, "mime": str(d.get("mime") or "")[:100], "creada": time.time()}, f)
+            json.dump(dict({"nombre": nombre, "peso": peso, "mime": str(d.get("mime") or "")[:100], "creada": time.time()},
+                           **({"enlace": {"canal": disp["canal"], "a": disp["a"]}} if disp.get("enlace") else {})), f)
         open(os.path.join(APP_SUBIDAS, sid + ".parte"), "wb").close()
         return h.responder(200, {"id": sid, "pedazo": APP_PEDAZO})
     m = re.match(r"^/app/api/subir/([0-9a-f]{16})/fin$", u.path)
@@ -5334,7 +5435,7 @@ def app_post(h, u):
 
 def app_put(h, u):
     """Un pedazo de una subida: PUT /app/api/subir/<id>?desde=<bytes>. Si el teléfono se cortó, pregunta cuánto llegó y sigue."""
-    disp = app_dispositivo((h.headers.get("Authorization") or "").replace("Bearer ", "", 1).strip())
+    disp = app_permiso(h, subir=True)
     if not disp:
         return h.responder(401, {"error": "emparejar"})
     m = re.match(r"^/app/api/subir/([0-9a-f]{16})$", u.path)
