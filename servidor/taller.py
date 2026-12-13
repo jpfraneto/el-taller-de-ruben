@@ -48,7 +48,7 @@ try:  # el bot propio del dueño (0.15). Mismo cuidado que hilo.py: un copiador 
 except ImportError:
     telegram = None
 
-VERSION = "0.18.1"
+VERSION = "0.18.2"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -2159,6 +2159,7 @@ SISTEMA = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?SISTEMA\s*:\s*(.+?)[*_`\s]*$", re.
 ARCHIVO = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?ARCHIVO\s*:\s*(.+?)\s*$", re.M)  # mandarle un archivo al dueño
 APP_MARCA = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?APP[*_`\s]*$", re.M)  # el dueño quiere la app: El Taller le manda el link
 SUBIR_MARCA = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?SUBIR[*_`\s]*$", re.M)  # un link para mandar videos en calidad completa
+ACTUALIZAR_MARCA = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?ACTUALIZAR[*_`\s]*$", re.M)  # el dueño pidió que se actualice: El Taller lo hace
 SILENCIO = "(silencio)"  # lo que responde Rubén en un grupo cuando el mensaje no era para él
 OTRO_RUBEN = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?OTRO\s+RUB[EÉ]N\s*:\s*(.+?)[*_`\s]*$", re.M)  # el dueño quiere otro Rubén
 PIN_VIGENCIA = 15 * 60
@@ -2676,7 +2677,8 @@ def atender(m):
         otro = [x.strip() for x in OTRO_RUBEN.findall(crudo)] if not cliente else []
         pide_app = bool(APP_MARCA.search(crudo)) and not cliente
         pide_subir = bool(SUBIR_MARCA.search(crudo)) and not cliente and m["canal"] != "app"
-        crudo = SUBIR_MARCA.sub("", APP_MARCA.sub("", crudo))
+        pide_actualizar = bool(ACTUALIZAR_MARCA.search(crudo)) and not cliente
+        crudo = ACTUALIZAR_MARCA.sub("", SUBIR_MARCA.sub("", APP_MARCA.sub("", crudo)))
         respuesta = para_chat(OTRO_RUBEN.sub("", ARCHIVO.sub("", SISTEMA.sub("", CONFIRMAR.sub("", AVISO.sub("", crudo))))), m["canal"])
         if respuesta.strip().strip("*_").lower() == SILENCIO:  # en un grupo, lo que no era para él: no se manda nada
             respuesta = ""
@@ -2694,6 +2696,17 @@ def atender(m):
                 ("Para mandarme tus videos en calidad completa (sin que el chat los comprima): %s\nSirve por %d horas, para los "
                  "que quieras." % (enlace, ENLACE_SUBIR_VIDA // 3600)) if enlace else
                 "El link para mandarme videos en alta todavía no está: lo estoy preparando y te aviso apenas esté.")
+        por_instalar = None
+        if pide_actualizar:
+            try:
+                v = version_firmada()  # la de turuben.cl ahora (no la que vio hace 6 horas), firmada o nada
+                por_instalar = v if _num(v.get("version")) > _num(VERSION) else None
+                aviso = ("Me actualizo a la versión %s (estaba en la %s). Me reinicio y en un par de minutos te escribo de "
+                         "vuelta." % (v["version"], VERSION)) if por_instalar else "Ya estoy en la versión más nueva (%s)." % VERSION
+            except Exception as e:  # noqa: BLE001
+                evento("No pude revisar si hay versión nueva: %s" % e, "aviso")
+                aviso = "Ahora no pude revisar si hay una versión nueva (sin conexión con turuben.cl). Pídemelo de nuevo en un rato."
+            respuesta = (respuesta + "\n\n" if respuesta else "") + aviso
         if cambio:
             original = "\n\n".join(x["texto"] for x in m["partes"] if not m.get("sistema"))
             respuesta = (respuesta + "\n\n" if respuesta else "") + pedir_pin(c, m, cambio[-1][:300], original)
@@ -2738,6 +2751,17 @@ def atender(m):
         else:
             anotar("conversacion.jsonl", de="amigo", canal=m["canal"], texto=respuesta)
         tarea_estado(m["ids"], "lista", respuesta=respuesta[:4000])
+        if por_instalar:  # con la respuesta ya mandada y la tarea cerrada: al volver, le avisa en este mismo chat
+            cambiar(lambda c2: c2.update(actualizando={"canal": m["canal"], "a": m["a"], "de": VERSION, "en": time.time(),
+                                                           "notas": por_instalar.get("notas") or ""}))
+            evento("El dueño pidió actualizar: %s → %s" % (VERSION, por_instalar["version"]))
+            try:
+                actualizar()
+            except Exception as e:  # noqa: BLE001
+                cambiar(lambda c2: c2.update(actualizando={}))
+                evento("No pude actualizarme: %s" % e, "error")
+                enviar(cargar(), m["canal"], m["a"], "No pude actualizarme: la versión nueva no se dejó instalar. Sigo con la "
+                       "%s, funcionando igual que antes. Quedó anotado." % VERSION)
     except Parado:
         listo.set()
         texto = "Paré, como me pediste. Puede que algo haya quedado a medias: si quieres, te cuento en qué quedé."
@@ -4401,6 +4425,23 @@ def actualizar():
         reiniciarme()
     threading.Thread(target=reiniciar, daemon=True).start()
     return "Reiniciando"
+
+
+def avisar_actualizado():
+    """Si se reinició porque el dueño pidió actualizar (>> ACTUALIZAR), se lo cuenta en el mismo chat al volver."""
+    p = cargar().get("actualizando") or {}
+    if not p.get("a") or time.time() - float(p.get("en") or 0) > 3 * 3600:
+        return
+    texto = ("Listo, volví actualizado: ahora estoy en la versión %s. %s" % (VERSION, p.get("notas") or "") if _num(VERSION) > _num(p.get("de"))
+             else "Me reinicié, pero sigo en la versión %s: la nueva no se instaló. Quedó anotado." % VERSION)
+    for _ in range(10):  # recién encendido puede que todavía no haya internet
+        time.sleep(15)
+        try:
+            enviar(cargar(), p["canal"], p["a"], texto.strip())
+            break
+        except Exception:  # noqa: BLE001
+            continue
+    cambiar(lambda c2: c2.update(actualizando={}))
 
 
 def reiniciarme():
@@ -7294,7 +7335,7 @@ def main():
     atajo()
     if CON_PANEL:
         anotar_puertos()  # los otros Rubén del computador saben dónde está este
-    hilos = [trabajador, cuidar_hijos, recoger_conexion, escuchar_taller, arrancar_telegram, vigilar_despierto, buscar_version, hilo_espacio,
+    hilos = [trabajador, cuidar_hijos, recoger_conexion, escuchar_taller, arrancar_telegram, vigilar_despierto, buscar_version, avisar_actualizado, hilo_espacio,
              vigilar_pin, esperar_historial, revisar_carpeta] + ([preparar_oido] if WIN else [])
     if CON_PANEL:
         hilos += [ThreadingHTTPServer(("127.0.0.1", PANEL_PORT), Panel).serve_forever,
