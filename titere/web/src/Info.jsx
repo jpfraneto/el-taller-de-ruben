@@ -14,7 +14,7 @@ const HACE = [
 ];
 
 const PASOS = [
-  ["Pega la línea", "Arriba está la línea para tu computador. Pégala en el Terminal: esta página te muestra cómo va y abre tu panel sola."],
+  ["Pega la línea", "Aquí abajo está la línea para tu computador. Pégala en el Terminal: esta página te muestra cómo va y abre tu panel sola."],
   ["Entra con tu IA", "Elige Claude o ChatGPT y entra con tu cuenta. Rubén trabaja con tu suscripción, nunca con una clave."],
   ["Conecta Telegram", "El panel te da un enlace a tu Rubén. Quien lo abre queda como dueño, y desde ahí solo esa persona le da órdenes."],
   ["Háblale", "Mándale audios, fotos o textos, como a una persona. Él hace el trabajo y te cuenta qué hizo."],
@@ -48,7 +48,7 @@ function Icono({ d }) {
 const FLECHA = <Icono d={<path d="M5 12h14M13 6l6 6-6 6" />} />;
 const GITHUB = <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.4-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.6 2.4 1.1 3 .9.1-.7.4-1.1.6-1.4-2.2-.2-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.3 4.7-4.6 5 .4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5A10 10 0 0 0 12 2z" /></svg>;
 
-export default function Info() {
+export default function Info({ instalar }) {
   return (
     <main className="info">
       <section id="precio" className="bloque">
@@ -102,6 +102,7 @@ export default function Info() {
       <section id="como-funciona" className="bloque">
         <p className="ceja">cómo funciona</p>
         <h2>Una línea, y después le hablas.</h2>
+        {instalar}
         <ol className="pasos">
           {PASOS.map(([t, d], i) => <li key={t}><span className="num">{i + 1}</span><div><h3>{t}</h3><p>{d}</p></div></li>)}
         </ol>
@@ -135,7 +136,7 @@ export default function Info() {
       </section>
 
       <footer className="pie">
-        <a href="#">crea a tu rubén ↑</a>
+        <a href="#">tu rubén ↑</a>
         <nav>
           <a href={REPO} target="_blank" rel="noopener">GitHub</a>
           <a href="https://instagram.com/eltallerconjp" target="_blank" rel="noopener">Instagram</a>

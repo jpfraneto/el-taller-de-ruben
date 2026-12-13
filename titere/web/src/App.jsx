@@ -21,6 +21,20 @@ const PAGO = new URLSearchParams(location.search).get("pago") || "";
 const guardado = { leer: () => { try { return localStorage.getItem("ruben_token") || ""; } catch { return ""; } },
   poner: (t) => { try { t ? localStorage.setItem("ruben_token", t) : localStorage.removeItem("ruben_token"); } catch {} } };
 const wa = (n, texto) => `https://wa.me/${n}${texto ? "?text=" + encodeURIComponent(texto) : ""}`;
+// La puerta de entrada (JP, 2026-12-13): qué es Rubén en una frase y un botón que abre WhatsApp con el mensaje ya escrito.
+// Sin código ni login: quien escribe primero es el dueño, y ese mensaje es el que abre todo (lo contesta lineaRuben, en el reparto).
+const RUBEN_WA = "56948455809";  // el WhatsApp de Rubén (ELTALLER_WA en el reparto)
+const HOLA = "Hola Ruben, necesito tu ayuda con el instagram de mi empresa";
+
+function Escribir() {
+  return (
+    <section className="linea panel-ruben escribir" aria-label="Escríbele a Rubén">
+      <p className="dice">Rubén es el encargado de redes sociales de tu negocio.</p>
+      <p>Tú vives tu negocio. Rubén te ayuda a contarlo.</p>
+      <a className="boton" href={wa(RUBEN_WA, HOLA)} target="_blank" rel="noopener">Escríbele por WhatsApp</a>
+    </section>
+  );
+}
 
 function Entrar({ alEntrar, alCerrar }) {
   const [e, setE] = useState(null);
@@ -182,15 +196,15 @@ export default function App() {
         </div>
         <div className="capa">
           {!yo && !entrando && <button className="entrar" onClick={() => setEntrando(true)}>entrar</button>}
-          <h1>{yo ? "tus misiones" : entrando ? (PAGO ? "bienvenido al plan" : "entra con whatsapp") : "crea a tu rubén"}</h1>
+          <h1>{yo ? "tus misiones" : entrando ? (PAGO ? "bienvenido al plan" : "entra con whatsapp") : "tu rubén"}</h1>
           <div />
           {yo ? <Hoja yo={yo} token={token} salir={salir} instalar={instalar} />
             : entrando ? <Entrar alEntrar={entro} alCerrar={() => setEntrando(false)} />
-            : instalar}
+            : <Escribir />}
           <a className="bajar" href="#precio">cuánto cuesta ↓</a>
         </div>
       </header>
-      <Info />
+      <Info instalar={yo ? null : instalar} />
     </>
   );
 }
