@@ -48,7 +48,7 @@ try:  # el bot propio del dueño (0.15). Mismo cuidado que hilo.py: un copiador 
 except ImportError:
     telegram = None
 
-VERSION = "0.18.3"
+VERSION = "0.18.4"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -3320,7 +3320,9 @@ SIN_DUENO = ("¡Hola! Acabo de nacer y todavía no sé quién es mi dueño. Si e
              "tu computador, en El Taller (es algo como K7P2-QX9M).")
 
 
-_tg = {"gen": 0, "hilo": None, "latido": 0.0, "corte": 0.0}  # el que recoge Telegram: cuál es, cuándo dio señales, desde cuándo sin conexión
+_tg = {"gen": 0, "hilo": None, "latido": 0.0, "corte": 0.0, "corte_fin": 0.0, "desperto": 0.0, "tarde": 0.0}  # el que recoge Telegram: cuál es,
+# cuándo dio señales, desde cuándo sin conexión (y cuándo volvió), cuándo despertó el computador, el último «llegó tarde» anotado
+TARDE = 120  # un mensaje que Telegram entrega 2 minutos después de mandado, con el computador despierto y con internet
 CALLADO = 180  # sin señales de él en 3 minutos (y el computador despierto): se cayó o se trabó
 
 
@@ -3360,6 +3362,7 @@ def escuchar_telegram(gen=0):
             if _tg["gen"] != gen:  # mientras esperaba lo reemplazaron: lo que trajo lo recoge el nuevo
                 return
             if _tg["corte"]:
+                _tg["corte_fin"] = time.time()
                 if time.time() - _tg["corte"] >= 30:  # (los cortes de un par de segundos no se anotan)
                     evento("Estuve sin conexión con Telegram %s (de %s a %s): en ese rato no me llegaron mensajes" % (
                         duracion(time.time() - _tg["corte"]), hora_corta(_tg["corte"]), hora_corta(time.time())), "aviso")
@@ -3372,7 +3375,9 @@ def escuchar_telegram(gen=0):
                     if b:
                         threading.Thread(target=nacio_bot, args=(b,), daemon=True).start()
                     else:
-                        tg_llego(telegram.mensaje(u))
+                        x = telegram.mensaje(u)
+                        tg_tarde(x)
+                        tg_llego(x)
                 except Exception as e:  # noqa: BLE001
                     evento("Un mensaje de Telegram que no entendí: %s" % e, "error")
                 offset = max(offset, int(u.get("update_id") or 0) + 1)
@@ -3381,6 +3386,20 @@ def escuchar_telegram(gen=0):
             evento("Telegram: la parte que recoge los mensajes tuvo un error (%s: %s); sigo" % (type(e).__name__, e), "error")
             time.sleep(espera)
             espera = min(60, espera * 2)
+
+
+def tg_tarde(x):
+    """Si Telegram entregó tarde un mensaje sin que el computador durmiera ni se cortara internet en ese rato, la falla está
+    entre Telegram y este computador (el Pato de Iván, 2026-12-10/13: horas de atraso con Windows despierto). Queda anotado
+    una vez por tanda, para saber cuál es la causa en vez de adivinarla."""
+    ts = float((x or {}).get("ts") or 0)
+    t = time.time()
+    if not ts or t - ts < TARDE or ts < _tg["tarde"] or _tg["desperto"] > ts or _tg["corte_fin"] > ts:
+        return
+    _tg["tarde"] = t
+    evento("Telegram me entregó tarde un mensaje: lo mandaron a las %s y me llegó a las %s (%s), con el computador despierto "
+           "y con internet%s" % (hora_corta(ts), hora_corta(t), duracion(t - ts), " (por mi servidor de Telegram propio)" if
+                                 getattr(telegram, "LOCAL", False) else ""), "aviso")
 
 
 def arrancar_telegram():
@@ -3394,7 +3413,7 @@ def vigilar_despierto():
     """Cada 5 segundos mira el reloj. Si pasó mucho más, el computador estuvo dormido (o este programa congelado) y queda
     anotado de cuándo a cuándo: así se sabe por qué un mensaje llegó tarde, sin adivinar. Y cuida al que recoge Telegram:
     si se cayó o lleva CALLADO sin señales con el computador despierto, pone otro."""
-    antes = time.time()
+    antes = _tg["desperto"] = time.time()  # lo mandado antes de encender este programa no cuenta como «llegó tarde»
     while True:
         time.sleep(5)
         t = time.time()
@@ -3402,6 +3421,7 @@ def vigilar_despierto():
             evento("El computador estuvo dormido %s (de %s a %s): en ese rato no me llegaron mensajes" % (
                 duracion(t - antes), hora_corta(antes), hora_corta(t)), "aviso")
             _tg["latido"] = max(_tg["latido"], t)  # recién despierto: el de Telegram está volviendo, no muerto
+            _tg["desperto"] = t
         antes = t
         h = _tg["hilo"]
         if h is not None and (not h.is_alive() or t - _tg["latido"] > CALLADO):
@@ -3421,7 +3441,8 @@ def hora_corta(t):
                          time.localtime(t))
 
 
-MOTIVOS_ATRASO = ("El computador estuvo dormido", "Estuve sin conexión con Telegram", "Telegram: la parte que recoge")
+MOTIVOS_ATRASO = ("El computador estuvo dormido", "Estuve sin conexión con Telegram", "Telegram: la parte que recoge",
+                  "Telegram me entregó tarde")
 
 
 def por_que_tarde(desde):
@@ -4457,25 +4478,70 @@ def _num(v):
 
 
 def buscar_version():
-    """Cada 6 horas pregunta si hay una versión nueva (el panel muestra el aviso)."""
+    """Cada hora pregunta si hay una versión nueva firmada. Un servidor sin panel se actualiza apenas la ve; un computador
+    con panel (Mac, Windows), cuando está quieto: sin nada en la cola ni trabajando (antes solo mostraba el aviso, y el Pato
+    de Iván quedó días en la 0.17.1 sin que nadie supiera dónde apretar). Una versión que ya falló aquí no se reintenta."""
+    visto = 0.0
     while True:
         try:
-            j = json.loads(bajar(VERSION_URL, 15).decode())
-            _cache["nueva"] = j if _num(j.get("version")) > _num(VERSION) else None
-            if _cache["nueva"] and not CON_PANEL:  # un servidor sin panel no tiene dónde apretar "actualizar": se actualiza solo
+            if time.time() - visto > 3600:
+                visto = time.time()
+                j = json.loads(bajar(VERSION_URL, 15).decode())
+                _cache["nueva"] = j if _num(j.get("version")) > _num(VERSION) else None
+            j = _cache.get("nueva")
+            if j and j.get("version") != cargar().get("version_mala") and (not CON_PANEL or quieto()):
                 evento("Hay una versión nueva (%s): me actualizo solo" % j.get("version"))
-                actualizar()  # firmada por El Taller, o no instala nada
+                actualizar()  # firmada por El Taller y probada antes de instalar, o no instala nada
+                return
         except Exception as e:  # noqa: BLE001
-            if not CON_PANEL and _cache.get("nueva"):
+            if _cache.get("nueva"):
                 evento("No pude actualizarme: %s" % e, "aviso")
-        time.sleep(6 * 3600)
+                visto = 0.0  # se reintenta en la próxima vuelta larga, no en un bucle
+                time.sleep(3600)
+        time.sleep(600)
+
+
+def quieto():
+    """Nada en la cola, nada trabajando, y lo último terminó hace más de 5 minutos: reiniciarse no corta a nadie."""
+    con = db()
+    try:
+        ocupadas = con.execute("SELECT COUNT(*) FROM tareas WHERE estado IN ('pendiente','trabajando','correo')").fetchone()[0]
+        ultima = con.execute("SELECT MAX(terminada) FROM tareas").fetchone()[0] or 0
+    finally:
+        con.close()
+    return not ocupadas and time.time() - float(ultima) > 300
+
+
+PROGRAMA = ("taller.py", "hilo.py", "guardia.py", "correo.py", "navegador.py", "telegram.py", "panel.html", "panel-avanzado.html",
+            "app.html", "app-sw.js", "enlace.html", "subir.html", "maestro.md", "atencion.md", "instalar.sh")
+PROGRAMA_DIRS = ("plantilla", "pasarela", "img")
+ANTERIOR = os.path.join(AQUI, ".anterior")          # el programa de antes de la última actualización (para volver solo)
+ACTUALIZACION = os.path.join(PRIV, "actualizacion.json")  # {de, a, arranques}: mientras la versión nueva no prueba que anda
+
+
+def _copiar_programa(desde, hacia):
+    os.makedirs(hacia, exist_ok=True)
+    for f in PROGRAMA:
+        if os.path.exists(os.path.join(desde, f)):
+            shutil.copy2(os.path.join(desde, f), os.path.join(hacia, f))
+    for d_ in PROGRAMA_DIRS:
+        if os.path.isdir(os.path.join(desde, d_)):
+            shutil.rmtree(os.path.join(hacia, d_), ignore_errors=True)
+            shutil.copytree(os.path.join(desde, d_), os.path.join(hacia, d_))
 
 
 def actualizar():
-    """Baja la versión nueva, reemplaza el programa (tu carpeta no se toca) y se reinicia."""
+    """Baja la versión nueva, la prueba (que arranque), guarda la de ahora para volver si la nueva se cae, reemplaza el
+    programa (tu carpeta no se toca) y se reinicia."""
     import tarfile
     import tempfile
     v = version_firmada()  # firma de El Taller, o nada
+    if programa_instalado() == v["version"]:  # otro Rubén de este computador ya la instaló: solo falta reiniciarse
+        with open(ACTUALIZACION, "w", encoding="utf-8") as f:  # (sin tocar .anterior: ahí sigue la de antes de verdad)
+            json.dump({"de": VERSION, "a": v["version"], "arranques": 0, "en": time.time()}, f)
+        evento("La versión %s ya estaba instalada en este computador: reiniciando" % v["version"])
+        threading.Thread(target=lambda: (time.sleep(1.5), reiniciarme()), daemon=True).start()
+        return "Reiniciando"
     tmp = tempfile.mkdtemp()
     tgz = os.path.join(tmp, "s.tgz")
     paquete = bajar(PAQUETE_URL, 120)
@@ -4489,20 +4555,65 @@ def actualizar():
                 raise RuntimeError("paquete inválido")
         t.extractall(tmp, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
     src = os.path.join(tmp, "servidor")
-    for f in ("taller.py", "hilo.py", "guardia.py", "correo.py", "navegador.py", "telegram.py", "panel.html", "panel-avanzado.html", "app.html", "app-sw.js", "maestro.md", "atencion.md", "prueba.md", "reel_prueba.py", "instalar.sh"):
-        if os.path.exists(os.path.join(src, f)):
-            shutil.copy2(os.path.join(src, f), os.path.join(AQUI, f))
-    for d_ in ("plantilla", "pasarela", "img"):
-        if os.path.isdir(os.path.join(src, d_)):
-            shutil.rmtree(os.path.join(AQUI, d_), ignore_errors=True)
-            shutil.copytree(os.path.join(src, d_), os.path.join(AQUI, d_))
-    evento("Actualizado: reiniciando")
+    r = subprocess.run([sys.executable, os.path.join(src, "taller.py"), "--probar"], capture_output=True, text=True, timeout=120,
+                       env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+    if r.returncode != 0 or v["version"] not in r.stdout:
+        cambiar(lambda c2: c2.update(version_mala=v["version"]))
+        raise RuntimeError("la versión %s no arrancó en la prueba: sigo con la %s (%s)" % (
+            v["version"], VERSION, (r.stderr or r.stdout).strip().splitlines()[-1:] or "sin detalle"))
+    shutil.rmtree(ANTERIOR, ignore_errors=True)
+    _copiar_programa(AQUI, ANTERIOR)
+    with open(ACTUALIZACION, "w", encoding="utf-8") as f:
+        json.dump({"de": VERSION, "a": v["version"], "arranques": 0, "en": time.time()}, f)
+    _copiar_programa(src, AQUI)
+    evento("Actualizado a la %s: reiniciando" % v["version"])
 
     def reiniciar():
         time.sleep(1.5)
         reiniciarme()
     threading.Thread(target=reiniciar, daemon=True).start()
     return "Reiniciando"
+
+
+def programa_instalado():
+    """La versión del taller.py que está en disco (puede ser más nueva que la que corre, si otro Rubén ya actualizó)."""
+    try:
+        with open(os.path.join(AQUI, "taller.py"), encoding="utf-8") as f:
+            m = re.search(r'^VERSION = "([^"]+)"', f.read(), re.M)
+        return m.group(1) if m else ""
+    except OSError:
+        return ""
+
+
+def vigilar_actualizacion():
+    """Al arrancar después de una actualización: si esta versión ya se cayó al arrancar más de 3 veces, vuelve sola a la de
+    antes (y no la reintenta). Si aguanta 3 minutos encendida, quedó: se borra la marca."""
+    try:
+        with open(ACTUALIZACION, encoding="utf-8") as f:
+            a = json.load(f)
+    except (OSError, ValueError):
+        return
+    if a.get("a") != VERSION:  # ya volvió a la de antes (o la marca es vieja)
+        os.remove(ACTUALIZACION)
+        return
+    a["arranques"] = int(a.get("arranques") or 0) + 1
+    if a["arranques"] > 3 and os.path.isdir(ANTERIOR):
+        _copiar_programa(ANTERIOR, AQUI)
+        os.remove(ACTUALIZACION)
+        cambiar(lambda c2: c2.update(version_mala=VERSION))
+        evento("La versión %s se cayó %d veces al arrancar: volví sola a la %s" % (VERSION, a["arranques"] - 1, a.get("de")), "error")
+        reiniciarme()
+        return
+    with open(ACTUALIZACION, "w", encoding="utf-8") as f:
+        json.dump(a, f)
+
+    def quedo():
+        time.sleep(180)
+        try:
+            os.remove(ACTUALIZACION)
+        except OSError:
+            pass
+    threading.Thread(target=quedo, daemon=True).start()
 
 
 def avisar_actualizado():
@@ -7421,6 +7532,9 @@ def atajo():
 
 
 def main():
+    if "--probar" in sys.argv:  # la prueba antes de instalar una versión: que el programa cargue entero (actualizar())
+        print("El Taller %s" % VERSION)
+        return
     if WIN and not sys.flags.utf8_mode:  # sin esto, Windows lee lo que dicen las IAs en su página de códigos (y rompe los acentos)
         sys.exit(subprocess.call([sys.executable, "-X", "utf8"] + sys.argv))
     if "--arranque" in sys.argv:
@@ -7440,6 +7554,7 @@ def main():
             print("Ya hay un El Taller corriendo en este computador", flush=True)
             time.sleep(60)
             sys.exit(3)
+    vigilar_actualizacion()
     cargar()
     aplicar_semilla()
     atajo()
