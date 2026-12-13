@@ -111,11 +111,11 @@ Regla: **no hay admin**. Cada Rubén responde solo al dueño de su negocio; ning
   - **Claude**: una cola; cada mensaje del dueño corre `claude -p` en la carpeta del negocio, retomando la misma sesión,
     con `maestro.md` agregado al system prompt. Une mensajes seguidos, ignora reintentos de Meta, uno a la vez.
 - `maestro.md`: el prompt maestro (qué es El Taller, Claude trabajando para el negocio, cómo escribe en un chat, día cero, plan, memoria, cuidados).
-- `plantilla/CLAUDE.md` + la memoria `negocio/*.md` de `../plantilla/negocio`: la carpeta del negocio se crea con lo que el dueño
+- `plantilla/AGENTS.md` (las instrucciones del negocio, para cualquier IA; en la carpeta, `CLAUDE.md` solo lo importa) + la memoria `negocio/*.md` de `../plantilla/negocio`: la carpeta del negocio se crea con lo que el dueño
   contó (`negocio/contexto-inicial.md`), con git.
 - Nombres viejos que quedan por compatibilidad (datos ya guardados): `negocio/amigo.md` (hoy: qué hace Claude sin preguntar
   y los canales del negocio), la clave `"amigo"` de la config y de la ventana, `/api/amigo`, `de="amigo"` en los registros,
-  `amigo.sb` (el perfil de la caja). El nombre es Rubén (en `maestro.md` y `plantilla/CLAUDE.md`), no el de un `amigo.md` viejo.
+  `amigo.sb` (el perfil de la caja). El nombre es Rubén (en `maestro.md` y `plantilla/AGENTS.md`), no el de un `amigo.md` viejo.
 - `instalar.sh`: herramientas de Apple, copia a `~/ElTaller/.servidor`, Claude (instalador oficial + login), arranque con launchd
   (`taller.py --arranque`: arranca al iniciar sesión y se levanta si se cae) y abre el panel.
 

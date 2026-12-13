@@ -35,7 +35,7 @@ Windows:        irm https://jpfraneto.com/taller.ps1 | iex
 - `taller.ps1`: arranque ASCII para `irm | iex`. Baja `install.ps1`, lo decodifica como UTF-8 y le quita el BOM antes de correrlo:
   servido directo, el BOM rompe `irm | iex` (la primera línea deja de ser un comentario) y 5.1 sin `charset` decodifica en Latin-1.
 - `plantilla/`: lo que se copia a `~/ElTaller/<negocio>/`:
-  - `CLAUDE.md` (Claude trabaja para este negocio con la carpeta como memoria, y cómo lo cuida) y `negocio/{amigo,identidad,decisiones,reglas,proyectos,tareas,preguntas,cuentas}.md`
+  - `AGENTS.md` (Claude trabaja para este negocio con la carpeta como memoria, y cómo lo cuida; va en `AGENTS.md` para que sirva con cualquier IA, y `CLAUDE.md` solo lo importa con `@AGENTS.md`) y `negocio/{amigo,identidad,decisiones,reglas,proyectos,tareas,preguntas,cuentas}.md`
     (con `{{NEGOCIO}}`, `{{DUENO}}`, `{{FECHA}}`). `amigo.md`: los canales del negocio (su WhatsApp, su Instagram, en qué estado están; el nombre del archivo es de antes).
   - `.claude/skills/{dia-cero,plan,recordar,mi-negocio,compartir,reels}/SKILL.md`: skills del proyecto. `/dia-cero` es la entrevista sobre el negocio
     (qué vende, a quién, cómo vende hoy, qué quiere) que llena `identidad.md`; `/plan` recibe el plan del dueño (o un prompt maestro), lo devuelve en corto, lo ordena en proyectos/tareas/

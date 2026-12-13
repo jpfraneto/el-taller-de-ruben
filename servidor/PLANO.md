@@ -34,7 +34,7 @@ Cada pieza tiene su revisión. Una pieza está lista cuando su revisión pasa, n
 
 1. **Tu IA.** Revisión: el panel muestra la elegida con sesión (`taller estado` → `agente` en verde). Para Codex, además:
    `.codex/hooks.json` de la carpeta llama a `guardia.py`, y un `git push` desde Rubén se frena pidiendo el sí.
-2. **La carpeta del negocio**, con el maestro en la raíz, `CLAUDE.md` (y `AGENTS.md`, que manda a `CLAUDE.md`) y el
+2. **La carpeta del negocio**, con el maestro en la raíz, `AGENTS.md` (las instrucciones, para cualquier IA; `CLAUDE.md` solo lo importa) y el
    historial (git). Revisión: existe, tiene el maestro, `git log` muestra su nacimiento.
 3. **La caja.** Revisión: desde la IA, leer `~/.ssh` falla y escribir fuera de la carpeta falla; dentro, escribir funciona.
 4. **Arranca solo.** Revisión: después de reiniciar el computador, el panel responde sin tocar nada.

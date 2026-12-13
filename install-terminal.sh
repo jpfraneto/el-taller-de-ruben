@@ -217,12 +217,18 @@ paso_memoria() {
      "Son archivos de texto simples: los puedes leer y corregir tú."
   if [ -z "$SRC" ]; then ojo "(ensayo: sin archivos de plantilla a mano)"; registrar memoria saltado "sin fuente"; return 0; fi
   local f dst n=0 k=0
-  for f in CLAUDE.md negocio/amigo.md negocio/identidad.md negocio/decisiones.md negocio/reglas.md negocio/proyectos.md negocio/tareas.md negocio/preguntas.md negocio/cuentas.md gitignore; do
+  # Las instrucciones van en AGENTS.md (sirven para cualquier IA); una carpeta de antes las tenía en CLAUDE.md
+  if ! ensayo && [ -f "$DIR/CLAUDE.md" ] && [ ! -e "$DIR/AGENTS.md" ]; then mv "$DIR/CLAUDE.md" "$DIR/AGENTS.md"; fi
+  for f in AGENTS.md negocio/amigo.md negocio/identidad.md negocio/decisiones.md negocio/reglas.md negocio/proyectos.md negocio/tareas.md negocio/preguntas.md negocio/cuentas.md gitignore; do
     dst="$DIR/$f"; [ "$f" = gitignore ] && dst="$DIR/.gitignore"
     if [ -e "$dst" ]; then k=$((k + 1)); continue; fi
     if ensayo; then di "${D}(ensayo) crearía ${dst#"$DIR"/}$R"; else mkdir -p "$(dirname "$dst")"; rellenar "$SRC/plantilla/$f" "$dst"; CREADOS="$CREADOS ${dst#"$DIR"/}"; fi
     n=$((n + 1))
   done
+  # Claude Code lee CLAUDE.md y no AGENTS.md: ahí va solo el puntero que lo importa
+  if ! ensayo && [ ! -e "$DIR/CLAUDE.md" ]; then
+    printf '@AGENTS.md\n\nLas instrucciones de este negocio están en AGENTS.md (sirven para cualquier IA). Léelo completo antes de hacer nada.\n' >"$DIR/CLAUDE.md"
+  fi
   ok "Memoria lista: $n archivos nuevos$( [ $k -gt 0 ] && printf ', %s ya existían (no los toqué)' "$k")."
   registrar memoria ok "$n nuevos, $k existentes"
 }

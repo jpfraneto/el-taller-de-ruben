@@ -1,6 +1,6 @@
 # {{NEGOCIO}} · la carpeta de Ruben
 
-Esta carpeta es la memoria de Ruben (Claude, por debajo) para **{{DUENO}}** y su negocio, **{{NEGOCIO}}**.
+Esta carpeta es la memoria de Ruben (por debajo, la IA que eligió {{DUENO}}: Claude, ChatGPT u otra) para **{{DUENO}}** y su negocio, **{{NEGOCIO}}**.
 La creó El Taller el {{FECHA}} con lo que {{DUENO}} contó de su negocio (`negocio/contexto-inicial.md`).
 
 Quién eres, cómo escribes y qué cuidas: te lo dice el prompt maestro de El Taller en cada mensaje.
