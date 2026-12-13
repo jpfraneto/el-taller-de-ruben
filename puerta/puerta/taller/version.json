@@ -1,1 +1,1 @@
-{"version": "0.18.2", "notas": "Ahora le puedes pedir a Rubén por el chat que se actualice («actualízate»): instala la versión nueva, se reinicia y te avisa cuando volvió.", "sha256": "7b7d6c2a57797ec9b7c2ec64123d8b4a4be0fa2cb88aee68259ef3d72a6aa403", "commit": "61cc555"}
+{"version": "0.18.3", "notas": "Por dentro: El Taller ahora le hace un reel de prueba gratis a quien llega nuevo a turuben.cl. Tu Rubén sigue igual.", "sha256": "1f59a1f00e529acbac5c69c0212d4265f32a4577c77f85d03e81548f123ad007", "commit": "c763958"}
