@@ -1,3 +1,4 @@
+Por dentro: El Taller ahora le hace un reel de prueba gratis a quien llega nuevo a turuben.cl. Tu Rubén sigue igual.
 Ahora le puedes pedir a Rubén por el chat que se actualice («actualízate»): instala la versión nueva, se reinicia y te avisa cuando volvió.
 Por Telegram, Rubén ya no deja de recibir tus mensajes si se corta internet: vuelve a escuchar solo. Y si alguna vez te contesta tarde, te puede decir por qué (el computador se durmió, se quedó sin internet), sin adivinar.
 Por WhatsApp, tus videos van y vuelven en calidad completa: Rubén te manda el video final con un link para bajarlo entero desde tu computador, y te da un link para mandarle los originales sin que el chat los comprima.

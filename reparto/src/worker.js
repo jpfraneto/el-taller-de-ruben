@@ -271,6 +271,7 @@ async function tgReaccion(env, chat, id, emoji) {
 //   GET  /ruben/media?c=&id=   (Bearer <clave>)                         un archivo que le llegó a él
 //   POST /ruben/archivo?c=&to=&nombre=   (Bearer <clave>, el archivo en el cuerpo)   un archivo a un dueño suyo (o, desde el de El Taller, a un lead de 24 h)
 //   POST /ruben/admin/atar  (Bearer RUBEN_ADMIN_CLAVE) {de, cliente, forzar?}   El Taller ata un número a un computador sin código
+//   POST /ruben/admin/pruebas  (Bearer RUBEN_ADMIN_CLAVE) {cliente}   el computador que hace los reels de prueba (ver «La prueba»)
 // El PIN del dueño (cambiar cómo funciona el sistema, no su negocio): vive aquí, nunca en su computador ni en el chat.
 //   POST /ruben/pin/pedir?c=   (Bearer <clave>) {resumen, to}  → {q, crear}   un pedido de PIN (15 min, sirve una vez). El enlace
 //        (con r) se lo manda Rubén directo al WhatsApp del dueño `to`: el computador nunca lo ve, así no puede crear ni poner el PIN.
@@ -300,8 +301,10 @@ async function rubenRepartir(env, rub, e, ch, m, canal) {
   const texto = ((m.text && m.text.body) || "").replace(/\s+/g, "").toUpperCase();
   const pareo = CODIGO_PAREO.test(texto);
   const r = await cajaPedir(env, "ruben", "/ruben/ruta", { de, canal, codigo: pareo ? texto : "" });
-  if (!pareo && (await lineaRuben(env, de, m, r))) return;  // lo contestó la línea (login, misión, heurística): a ningún computador
-  const cliente = r.cliente || r.propio || env.RUBEN_CLIENTE_PROPIO || "";
+  const l = pareo ? false : await lineaRuben(env, de, m, r);
+  if (l === true) return;  // lo contestó la línea (login, misión, heurística): a ningún computador
+  if (l) m = { ...m, ruben_linea: { prueba: l.prueba, plan: l.plan } };  // al Rubén de las pruebas: en qué va
+  const cliente = r.cliente || (l && l.pruebas) || r.propio || env.RUBEN_CLIENTE_PROPIO || "";
   if (!cliente) return;
   const v = ch.value || {};
   const contactos = (v.contacts || []).filter((x) => String(x.wa_id || "").replace(/\D/g, "") === de);
@@ -473,11 +476,22 @@ const MISION_TEXTO = {
     "Abre turuben.cl en tu computador, entra con tu WhatsApp y pega la línea que aparece. Al terminar te muestra un código " +
     "(TALLER-…): mándamelo aquí. Son unos 10 minutos.",
 };
+// La prueba (JP, 2026-12-13: «no tenemos que liderar cobrando»). Quien llega sin plan y sin computador (la portada de
+// turuben.cl abre WhatsApp con «Hola Ruben, necesito tu ayuda con el instagram de mi empresa») no recibe pasos fijos: lo
+// atiende de verdad el Rubén de las pruebas (un computador de El Taller, el de /ruben/admin/pruebas) hasta entregarle su
+// reel y una vuelta de cambios (PRUEBA_ENTREGAS videos mandados), o hasta PRUEBA_MSGS mensajes. Ahí la prueba se cierra y
+// vuelve la heurística, con la invitación al Plan. Con el Plan, lo suyo sigue en ese mismo Rubén (ya tiene su reel y su
+// marca), sin tope. El mensaje le llega a ese computador con ruben_linea: {prueba: {entregas}, plan}, para que sepa en qué va.
+const PRUEBA_ENTREGAS = 2, PRUEBA_MSGS = 40;
+const PAGAR = "https://buy.stripe.com/5kQ28s6CJ9b6aQg03QaVa03";
+const INVITA_PRUEBA = "Tu reel de prueba ya está ✓ Para que te siga haciendo reels cada semana, y conozca tu negocio cada vez mejor: " +
+  "Plan Rubén, 88 USD al mes. Se paga aquí: " + PAGAR;
 const INVITA = "Por ahora te contesto con estos pasos. Con el Plan Rubén (88 USD al mes) te contesto con inteligencia, todo lo que me mandes: " + PLAN_URL;
 const misionDe = (p, dueno) => (!p.video ? "video" : !dueno ? "computador" : "");
 const decir = (env, de, t) => rubenTexto(env, de, t).catch((x) => console.log("linea", x && x.message));
 
-// Un mensaje de alguien: ¿lo contesta la línea? true = ya está contestado y no va a ningún computador.
+// Un mensaje de alguien: ¿lo contesta la línea? true = ya está contestado y no va a ningún computador. false = a su
+// computador (o, sin computador, al de El Taller). {pruebas, prueba, plan} = al Rubén de las pruebas.
 async function lineaRuben(env, de, m, r) {
   const T = ((m.text && m.text.body) || "").toUpperCase();
   const pedir = (d) => cajaPedir(env, "ruben", "/ruben/linea", { de, ...d });
@@ -491,6 +505,9 @@ async function lineaRuben(env, de, m, r) {
   const u = login ? await pedir({ que: "usar", codigo: login, ig: limpiarIg(arroba) }) : {};
   const p = await pedir({ que: "ver" });
   const dueno = !!r.cliente, mision = misionDe(p, dueno);
+  const pr = p.prueba || {}, entregas = pr.entregas || 0;
+  const aPruebas = !dueno && !!r.pruebas && (p.pago || (entregas < PRUEBA_ENTREGAS && (pr.msgs || 0) < PRUEBA_MSGS));
+  const pruebas = () => ({ pruebas: r.pruebas, prueba: { entregas, de: PRUEBA_ENTREGAS }, plan: !!p.pago });
   const ahora = mision ? MISION_TEXTO[mision](p.ig) : "Tu Rubén vive en tu computador: háblale aquí mismo.";
   if (login) {
     const cab = !u.ok ? "Ese código venció o ya se usó. En turuben.cl toca «Entrar con WhatsApp» otra vez."
@@ -501,19 +518,27 @@ async function lineaRuben(env, de, m, r) {
   if (mision === "video" && m.type === "video") {  // su video cumple la misión 1, tenga o no computador
     await pedir({ que: "video", msg: m, dado: dueno });
     if (dueno) return false;  // a su Rubén, que lo mira y le contesta
+    if (aPruebas) {  // al Rubén de las pruebas, que le hace su reel
+      if (!p.pago) await pedir({ que: "prueba", paso: "msg" });
+      return pruebas();
+    }
     await decir(env, de, "Tu video quedó ✓\n\n" + MISION_TEXTO.computador());
     return !p.pago;  // con el plan, su video sigue a la IA de El Taller (lo mira y le contesta)
   }
   if (dueno) return false;  // a su Rubén, como siempre
+  if (aPruebas && !p.pago) {
+    await pedir({ que: "prueba", paso: "msg" });
+    return pruebas();
+  }
   if (p.pago) {
-    if (p.saludado) return false;  // inteligencia
+    if (p.saludado) return aPruebas ? pruebas() : false;  // inteligencia
     await pedir({ que: "saludado" });
     await decir(env, de, `Bienvenido al Plan Rubén${p.negocio ? ", " + p.negocio : ""} ✓\n\n` + ahora);
     return true;
   }
   if (Date.now() - (p.avisado || 0) > 10 * 60e3) {  // heurística: su misión y el plan, a lo más cada 10 minutos
     await pedir({ que: "avisado" });
-    await decir(env, de, ahora + "\n\n" + INVITA);
+    await decir(env, de, entregas ? INVITA_PRUEBA : ahora + "\n\n" + INVITA);
   }
   return true;
 }
@@ -723,6 +748,14 @@ async function ruben(request, env, url) {
       await cajaPedir(env, "ruben", "/ruben/atar", { de, cliente: d.cliente });
       return json({ ok: true, de, antes });
     }
+    if (p === "/ruben/admin/pruebas" && request.method === "POST") {  // el computador de las pruebas (La prueba)
+      const k = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      if (!env.RUBEN_ADMIN_CLAVE || !k || !(await igual(k, env.RUBEN_ADMIN_CLAVE))) return json({ error: "clave" }, 401);
+      const d = await request.json().catch(() => ({}));
+      if (d.cliente && (!valido(d.cliente) || !(await cajaPedir(env, "cliente:" + d.cliente, "/leer")).ruben)) return json({ error: "ese computador no está con Rubén" }, 404);
+      await cajaPedir(env, "ruben", "/ruben/pruebas", { cliente: d.cliente || "" });
+      return json({ ok: true, cliente: d.cliente || "" });
+    }
     if (p === "/ruben/pin/ver" || ((p === "/ruben/pin/crear" || p === "/ruben/pin/probar") && request.method === "POST")) {
       // la página del PIN: el pedido (r) es la llave; el PIN va en el cuerpo y nunca vuelve en una respuesta
       const d = p === "/ruben/pin/ver" ? { c: url.searchParams.get("c"), r: url.searchParams.get("r") } : await request.json().catch(() => ({}));
@@ -768,7 +801,7 @@ async function ruben(request, env, url) {
       // ventana de Meta): Rubén nunca le escribe primero a nadie.
       const ru = await cajaPedir(env, "ruben", "/ruben/ruta", { de: a });
       const dueno = ru.cliente === cliente;
-      const lead = !dueno && cliente === (ru.propio || env.RUBEN_CLIENTE_PROPIO) && (await cajaPedir(env, "cliente:" + cliente, "/ruben/lead", { de: a })).ok;
+      const lead = !dueno && (cliente === (ru.propio || env.RUBEN_CLIENTE_PROPIO) || cliente === ru.pruebas) && (await cajaPedir(env, "cliente:" + cliente, "/ruben/lead", { de: a })).ok;
       if (!dueno && !lead) return json({ error: "ese número no es dueño de este computador" }, 403);
       const r = await rubenTexto(env, a, d.texto);
       const t = String((r.messages && r.messages[0] && r.messages[0].id) || "").match(/^tg:(-?\d+):/);
@@ -779,12 +812,12 @@ async function ruben(request, env, url) {
       return json(r);
     }
     if (p === "/ruben/archivo" && request.method === "POST") {
-      // A sus dueños, siempre. El computador de El Taller además le devuelve archivos (sus reels) a quien le escribió en
-      // las últimas 24 h, igual que el texto: los demás computadores nunca le mandan archivos a un lead.
+      // A sus dueños, siempre. El computador de El Taller (y el de las pruebas) además le devuelve archivos (sus reels) a quien
+      // le escribió en las últimas 24 h, igual que el texto: los demás computadores nunca le mandan archivos a un lead.
       const a = String(url.searchParams.get("to") || "").replace(/\D/g, "");
       const ru = a ? await cajaPedir(env, "ruben", "/ruben/ruta", { de: a }) : {};
       const dueno = !!a && ru.cliente === cliente;
-      const lead = !!a && !dueno && cliente === (ru.propio || env.RUBEN_CLIENTE_PROPIO) && (await cajaPedir(env, "cliente:" + cliente, "/ruben/lead", { de: a })).ok;
+      const lead = !!a && !dueno && (cliente === (ru.propio || env.RUBEN_CLIENTE_PROPIO) || cliente === ru.pruebas) && (await cajaPedir(env, "cliente:" + cliente, "/ruben/lead", { de: a })).ok;
       if (!dueno && !lead) return json({ error: "ese número no es dueño de este computador" }, 403);
       if (Number(request.headers.get("content-length") || 0) > ARCHIVO_MAX) return json({ error: `pesa más de ${ARCHIVO_MAX >> 20} MB` }, 413);
       const datos = await request.arrayBuffer();
@@ -803,8 +836,11 @@ async function ruben(request, env, url) {
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.id) return json({ error: (j.error && j.error.message) || "Meta no aceptó el archivo (" + r.status + ")" }, 502);
       const tipo = waTipo(mime, datos.byteLength);
-      return json(await graph(env, "POST", `${env.RUBEN_PNID}/messages`, env.RUBEN_WA_TOKEN,
-        { messaging_product: "whatsapp", to: a, type: tipo, [tipo]: { id: j.id, ...(tipo === "document" ? { filename: nombre } : {}) } }));
+      const env_ = await graph(env, "POST", `${env.RUBEN_PNID}/messages`, env.RUBEN_WA_TOKEN,
+        { messaging_product: "whatsapp", to: a, type: tipo, [tipo]: { id: j.id, ...(tipo === "document" ? { filename: nombre } : {}) } });
+      // un video que el Rubén de las pruebas le entrega a alguien sin plan: cuenta para cerrar su prueba (La prueba)
+      if (lead && cliente === ru.pruebas && mime.startsWith("video/") && env_.messages) await cajaPedir(env, "ruben", "/ruben/linea", { de: a, que: "prueba", paso: "entrega" });
+      return json(env_);
     }
     if (p === "/ruben/media") {
       const id = url.searchParams.get("id") || "";
@@ -1083,11 +1119,16 @@ export class Caja {
         de = s.de;
       }
       const x = await per(de), p = await plan(de);
-      return { de, ig: x.ig || (p && p.ig) || "", video: !!x.video, saludado: !!x.saludado, avisado: x.avisado || 0,
+      return { de, ig: x.ig || (p && p.ig) || "", video: !!x.video, saludado: !!x.saludado, avisado: x.avisado || 0, prueba: x.prueba || {},
         dueno: !!(await st.get("de:" + de)), pago: !!p, negocio: (p && p.negocio) || "", desde: (p && p.desde) || 0 };
     }
     if (d.que === "video") {  // dado: ya le llegó a su computador (no hay que pasárselo después)
       await ponerPer(d.de, { video: d.msg.id, video_msg: d.msg, video_en: ya, ...(d.dado ? { video_dado: ya } : {}) });
+      return { ok: true };
+    }
+    if (d.que === "prueba") {  // La prueba: un mensaje más, o un video entregado
+      const pr = (await per(d.de)).prueba || { desde: ya };
+      await ponerPer(d.de, { prueba: { ...pr, [d.paso === "entrega" ? "entregas" : "msgs"]: (pr[d.paso === "entrega" ? "entregas" : "msgs"] || 0) + 1 } });
       return { ok: true };
     }
     if (d.que === "saludado" || d.que === "avisado") { await ponerPer(d.de, { [d.que]: d.que === "avisado" ? ya : true }); return { ok: true }; }
@@ -1163,9 +1204,9 @@ export class Caja {
       if (k && Date.now() < k.vence) {  // manda el código de un computador: desde ahora es su dueño (sirve una vez)
         await st.delete(["cod:" + codigo, "codc:" + k.c]);
         await st.put("de:" + de, k.c);
-        return Response.json({ cliente: k.c, atado: true, propio: (await st.get("propio")) || "", video: await this.videoPendiente(de) });
+        return Response.json({ cliente: k.c, atado: true, propio: (await st.get("propio")) || "", pruebas: (await st.get("pruebas")) || "", video: await this.videoPendiente(de) });
       }
-      return Response.json({ cliente: (await st.get("de:" + de)) || "", propio: (await st.get("propio")) || "" });
+      return Response.json({ cliente: (await st.get("de:" + de)) || "", propio: (await st.get("propio")) || "", pruebas: (await st.get("pruebas")) || "" });
     }
     if (url.pathname === "/ruben/tg") {  // Telegram: el número que compartió cada usuario (tgu:<id>) y el chat de cada número (tgc:<número>)
       const d = await request.json();
@@ -1185,6 +1226,11 @@ export class Caja {
       if (que === "poner") { await st.put("vis:" + chat, [...new Set([...antes, ...ids])].slice(-50)); return Response.json({ ok: true }); }
       await st.delete("vis:" + chat);
       return Response.json({ ids: antes });
+    }
+    if (url.pathname === "/ruben/pruebas") {  // el computador que hace los reels de prueba ("" = ninguno: vuelve la heurística)
+      const { cliente } = await request.json();
+      if (cliente) await st.put("pruebas", cliente); else await st.delete("pruebas");
+      return Response.json({ ok: true });
     }
     if (url.pathname === "/ruben/propio") {  // el computador de El Taller (reemplaza a RUBEN_CLIENTE_PROPIO)
       await st.put("propio", (await request.json()).cliente);

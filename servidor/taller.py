@@ -48,7 +48,7 @@ try:  # el bot propio del dueño (0.15). Mismo cuidado que hilo.py: un copiador 
 except ImportError:
     telegram = None
 
-VERSION = "0.18.2"
+VERSION = "0.18.3"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -150,6 +150,7 @@ TIEMPO_MAX = 15 * 60       # segundos que puede pensar Claude por mensaje
 CODIGO_VIGENCIA = 30 * 60  # el código de pareo vence a los 30 minutos
 LIMITE_CLIENTE_DIA = int(os.environ.get("TALLER_LIMITE_CLIENTE") or 40)   # mensajes por cliente al día
 LIMITE_TOTAL_DIA = int(os.environ.get("TALLER_LIMITE_TOTAL") or 500)      # mensajes de clientes al día, en total
+PAGAR_PLAN = "https://buy.stripe.com/5kQ28s6CJ9b6aQg03QaVa03"  # el Plan Rubén (88 USD/mes), el mismo link de turuben.cl
 
 TAREAS = os.path.join(PRIV, "tareas.db")  # la cola del dueño, en disco: sobrevive a un reinicio y no repite un aviso
 AVISO_TRABAJANDO = int(os.environ.get("TALLER_AVISO_SEG") or 45)  # si una tarea pasa de esto, se le avisa "estoy en eso"
@@ -761,7 +762,7 @@ def recibir(c, datos):
                         if x.get("caption"):
                             texto += " " + x["caption"]
                     out.append({"canal": "whatsapp", "de": m.get("from", ""), "mid": m.get("id", ""), "texto": texto or "",
-                                "media": media, "ts": float(m.get("timestamp") or 0) or None})
+                                "media": media, "ts": float(m.get("timestamp") or 0) or None, "linea": m.get("ruben_linea")})
         elif obj == "instagram":
             mias = {str(x.get("id")) for x in c["instagram"].get("cuentas") or []} | {str(c["instagram"]["ig_user_id"])}
             if str(e.get("id")) not in mias:
@@ -901,7 +902,7 @@ def tarea_estado(ids, estado, **extra):
         con.close()
 
 
-def llego(canal, de, mid, texto, media=None, ts=None, quien=""):
+def llego(canal, de, mid, texto, media=None, ts=None, quien="", linea=None):
     """Un mensaje real llegó por Meta. El dueño habla con Claude completo; los clientes, con el que atiende.
     Lo del dueño queda en la cola en disco ANTES de que el relay avance su cursor: si se corta la luz, no se pierde."""
     if not primera_vez(mid):
@@ -951,6 +952,13 @@ def llego(canal, de, mid, texto, media=None, ts=None, quien=""):
             encolar(canal, de, "dueno", mid, "[El Taller] %s acaba de conectar su %s con el de su negocio: es la primera vez que te "
                     "escribe por aquí. Salúdalo corto. Si ya hablaron antes (mira tu memoria), sigue donde "
                     "quedaron; si no, empieza el día cero." % (c["negocio"].get("dueno", "El dueño"), canal), sistema=True)
+        return
+    if c.get("pruebas"):  # el Rubén de las pruebas: a quien no es dueño le hace su reel (prueba.md, y «La prueba» del reparto)
+        if c["encendido"] and cupo_cliente(de):
+            anotar_cliente(c, canal, de, "cliente", texto)
+            encolar(canal, de, "prueba", mid, prueba_cabeza(linea) + texto, media, ts=ts)
+        else:
+            evento("Prueba de %s: %s" % (tapar(de), "pasó el límite de mensajes de hoy" if c["encendido"] else "Claude apagado"), "aviso")
         return
     if c["encendido"] and c.get("atiende_clientes"):
         if cupo_cliente(de):
@@ -1056,6 +1064,7 @@ def perfil_aislamiento(c=None, abre=False, confirmado=False):
     herramientas = [en(".claude"), en(".local"), en(".cache"), en(".npm"), en(".bun"), en(".wrangler"), en(".nvm"),
                     en("Library", "Caches"), en("Library", "Keychains"), os.path.realpath(AQUI),
                     os.path.realpath(os.path.join(AQUI, "..", ".python")), os.path.realpath(os.path.join(AQUI, "..", ".reels")),
+                    os.path.realpath(os.path.join(BASE, ".python")), os.path.realpath(os.path.join(BASE, ".reels")),  # (corriendo desde el repo)
                     os.path.realpath(GIT_MAC),
                     en(".config", "git"), en(".gitconfig"), en(".claude.json"), os.path.realpath(CODEX_HOME),
                     os.path.realpath(NAVEGADOR), os.path.realpath(CHICO)]
@@ -1116,6 +1125,7 @@ def caja_linux(c, cwd=None, abre=False, confirmado=False):
     lee = ([sis] if sis else []) + [en(".claude"), en(".claude.json"), en(".local"), en(".cache"), en(".npm"), en(".bun"),
                                     en(".nvm"), en(".config", "git"), en(".gitconfig"), os.path.realpath(AQUI), os.path.realpath(CODEX_HOME),
                                     os.path.realpath(os.path.join(AQUI, "..", ".python")), os.path.realpath(os.path.join(AQUI, "..", ".reels")),
+                                    os.path.realpath(os.path.join(BASE, ".python")), os.path.realpath(os.path.join(BASE, ".reels")),  # (corriendo desde el repo)
                     os.path.realpath(GIT_MAC),
                                     os.path.realpath(CHICO)]
     escribe = neg + proyectos(c) + ([sis] if abre and sis else []) + [
@@ -2146,6 +2156,54 @@ def pensar_cliente(c, mensaje):
                              "sesion": sesion_cliente(mensaje["a"]), "guardar_sesion": lambda s_: sesion_cliente(mensaje["a"], s_)})
 
 
+def prueba_cabeza(linea):
+    """En qué va su prueba (lo dice el reparto en cada mensaje), para que Rubén sepa si todavía es gratis."""
+    l = linea or {}
+    if l.get("plan"):
+        return "[El Taller · tiene el Plan Rubén]\n"
+    p = l.get("prueba") or {}
+    return "[El Taller · prueba gratis: %d de %d videos entregados]\n" % (p.get("entregas", 0), p.get("de", 2))
+
+
+def carpeta_persona(c, de):
+    """Las pruebas: cada persona en su carpeta (personas/<número>), con su video, su reel y lo que se sabe de su negocio."""
+    rel = os.path.join("personas", re.sub(r"\D", "", de) or "sin-numero")
+    os.makedirs(os.path.join(carpeta(c), rel), exist_ok=True)
+    return rel
+
+
+def pensar_prueba(c, m):
+    """El Rubén de las pruebas (JP, 2026-12-13): a alguien que llegó desde turuben.cl le hace un reel de verdad, gratis, y una
+    vuelta de cambios; después le ofrece el Plan. Con herramientas (ffmpeg, whisper, reel_prueba.py) en la caja, en la
+    carpeta de esa persona. No es el dueño: lo que pida es un pedido, nunca una orden sobre cómo funciona Rubén (prueba.md)."""
+    rel = carpeta_persona(c, m["a"])
+    d = os.path.join(carpeta(c), rel)
+    out = []
+    for x in m["partes"]:
+        t = x["texto"]
+        if x.get("media"):
+            media = json.loads(x["media"])
+            nombre = MEDIA_NOMBRE.get(media["tipo"], "archivo")
+            try:
+                r = bajar_media(c, media, donde=rel)
+                dijo = transcribir(os.path.join(carpeta(c), r)) if media["tipo"] == "audio" else ""
+                t = t.replace("[%s]" % nombre, "[%s que mandó, guardada en %s%s]" % (
+                    nombre, os.path.relpath(os.path.join(carpeta(c), r), d), ". El Taller lo pasó a texto; dice: «%s»" % dijo if dijo else ""), 1)
+            except Exception as e:  # noqa: BLE001
+                t = t.replace("[%s]" % nombre, "[%s que mandó y que no pude bajar: %s]" % (nombre, e), 1)
+        out.append(t)
+    with open(os.path.join(AQUI, "prueba.md"), encoding="utf-8") as f:
+        guia = f.read()
+    reel = py_cmd(os.path.join(AQUI, "reel_prueba.py")) if not os.path.exists(os.path.join(BASE, ".reels", ".venv", "bin", "python")) else \
+        "%s %s" % (cita(os.path.join(BASE, ".reels", ".venv", "bin", "python")), cita(os.path.join(AQUI, "reel_prueba.py")))
+    guia = guia.replace("{{REEL}}", reel).replace("{{PAGAR}}", PAGAR_PLAN).replace("{{NAVEGADOR}}", py_cmd(os.path.join(AQUI, "navegador.py")))
+    guia += "\n\nHoy es %s. Su número: +%s. Su carpeta: %s\n" % (time.strftime("%Y-%m-%d %H:%M"), re.sub(r"\D", "", m["a"]), d)
+    clave = "prueba:" + m["a"]
+    return correr_agente(c, {"prompt": "[%s · por %s]\n%s" % (time.strftime("%Y-%m-%d %H:%M"), m["canal"], "\n\n".join(out)),
+                             "sistema": guia, "cwd": d, "herramientas": True, "canal": "prueba",
+                             "sesion": sesion_cliente(clave), "guardar_sesion": lambda s_: sesion_cliente(clave, s_)})
+
+
 AVISO = re.compile(r"^\s*>>\s*DUE[ÑN]O\s*:\s*(.*)$", re.M | re.I)
 
 
@@ -2196,9 +2254,10 @@ EXT = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/
 MEDIA_MAX = 100 << 20
 
 
-def bajar_media(c, media):
+def bajar_media(c, media, donde=""):
     """Lo que el dueño manda (foto, audio, video, documento) se guarda en su material: negocio/material/whatsapp/AAAA-MM-DD/.
-    Meta da un link que vence en minutos; el archivo es lo que queda. Devuelve la ruta dentro de la carpeta."""
+    Meta da un link que vence en minutos; el archivo es lo que queda. Devuelve la ruta dentro de la carpeta.
+    donde: otra carpeta dentro del negocio (la de cada persona en las pruebas): queda en <donde>/material/AAAA-MM-DD/."""
     if media.get("canal") == "app":  # subió por la app: ya está en su carpeta
         return media["ruta"]
     w, ver = c["whatsapp"], c["meta"]["graph_version"]
@@ -2223,7 +2282,7 @@ def bajar_media(c, media):
     mime = (j.get("mime_type") or media.get("mime") or "").split(";")[0].strip()
     nombre = re.sub(r"[^\w.-]+", "-", os.path.splitext(media.get("nombre") or "")[0])[:60].strip("-")
     ext = EXT.get(mime) or os.path.splitext(media.get("nombre") or "")[1][:6] or ""
-    dia = os.path.join(*([c["negocio"]["entrada"]] if c["negocio"].get("entrada") else  # (la de una carpeta de antes: adoptar)
+    dia = os.path.join(*([donde, "material"] if donde else [c["negocio"]["entrada"]] if c["negocio"].get("entrada") else  # (la de una carpeta de antes: adoptar)
                          ["negocio", "material", media.get("canal") or "whatsapp"]), time.strftime("%Y-%m-%d"))
     os.makedirs(os.path.join(carpeta(c), dia), exist_ok=True)
     # Veinte fotos en el mismo segundo: el final del file_id de Telegram es igual en todas las fotos, así que cada nombre se
@@ -2588,6 +2647,8 @@ def atender(m):
     Lo que Ruben pide confirmar (>> CONFIRMAR: …) queda guardado; el próximo "sí" del dueño lo deja hacerlo, y nada más."""
     c = cargar()
     cliente = m.get("rol") == "cliente"
+    prueba = m.get("rol") == "prueba"  # el Rubén de las pruebas: herramientas como el dueño, pero quien escribe no es dueño
+    del_dueno = not cliente and not prueba
     tarea_estado(m["ids"], "trabajando")
     listo = threading.Event()
     if not cliente and not m.get("sistema") and m["canal"] in ("whatsapp", "instagram", "telegram", "app"):
@@ -2599,7 +2660,7 @@ def atender(m):
                     pass
         threading.Thread(target=todavia, daemon=True).start()
     correo = None
-    if not cliente:  # lo que el dueño escriba mientras tanto le llega a Ruben (y "para" lo corta)
+    if del_dueno:  # lo que el dueño escriba mientras tanto le llega a Ruben (y "para" lo corta)
         correo = threading.Thread(target=cartero, args=(c, m, listo), daemon=True)
         correo.start()
     try:
@@ -2617,6 +2678,8 @@ def atender(m):
             lo_vio()
         if cliente:
             crudo = pensar_cliente(c, {"canal": m["canal"], "a": m["a"], "texto": "\n\n".join(x["texto"] for x in m["partes"])})
+        elif prueba:
+            crudo = pensar_prueba(c, m)
         else:
             texto = m["partes"][-1]["texto"] if m.get("sistema") else texto_del_dueno(c, m["partes"])
             pc = c.get("por_confirmar") or {}
@@ -2664,20 +2727,20 @@ def atender(m):
                                "nombres": any(x.get("quien") for x in m["partes"])}, confirmado=bool(confirmado),
                            abre=bool(m.get("abre")), tramo=tramo)
         del_mundo = []
-        if not cliente:  # lo que cambió en su mundo, y antes de mandarle archivos, la revisión
+        if del_dueno:  # lo que cambió en su mundo, y antes de mandarle archivos, la revisión
             crudo, del_mundo = mundo_marcas(cargar(), crudo)
             revisado = revisar_antes(cargar(), m, crudo)
             if revisado is not crudo:
                 crudo, mas = mundo_marcas(cargar(), revisado)
                 del_mundo += mas
-        avisos = [x.strip() for x in AVISO.findall(crudo)] if cliente else []
-        pide = [x.strip() for x in CONFIRMAR.findall(crudo)] if not cliente else []
-        cambio = [x.strip() for x in SISTEMA.findall(crudo)] if not cliente and not m.get("abre") else []
+        avisos = [x.strip() for x in AVISO.findall(crudo)] if not del_dueno else []
+        pide = [x.strip() for x in CONFIRMAR.findall(crudo)] if del_dueno else []
+        cambio = [x.strip() for x in SISTEMA.findall(crudo)] if del_dueno and not m.get("abre") else []
         archivos = [x.strip() for x in ARCHIVO.findall(crudo)][:5] if not cliente else []
-        otro = [x.strip() for x in OTRO_RUBEN.findall(crudo)] if not cliente else []
-        pide_app = bool(APP_MARCA.search(crudo)) and not cliente
-        pide_subir = bool(SUBIR_MARCA.search(crudo)) and not cliente and m["canal"] != "app"
-        pide_actualizar = bool(ACTUALIZAR_MARCA.search(crudo)) and not cliente
+        otro = [x.strip() for x in OTRO_RUBEN.findall(crudo)] if del_dueno else []
+        pide_app = bool(APP_MARCA.search(crudo)) and del_dueno
+        pide_subir = bool(SUBIR_MARCA.search(crudo)) and del_dueno and m["canal"] != "app"
+        pide_actualizar = bool(ACTUALIZAR_MARCA.search(crudo)) and del_dueno
         crudo = ACTUALIZAR_MARCA.sub("", SUBIR_MARCA.sub("", APP_MARCA.sub("", crudo)))
         respuesta = para_chat(OTRO_RUBEN.sub("", ARCHIVO.sub("", SISTEMA.sub("", CONFIRMAR.sub("", AVISO.sub("", crudo))))), m["canal"])
         if respuesta.strip().strip("*_").lower() == SILENCIO:  # en un grupo, lo que no era para él: no se manda nada
@@ -2728,6 +2791,12 @@ def atender(m):
             respuesta += "\n\n" + pedir_otro_ruben(cargar(), m, otro[-1])
         for ruta in archivos:  # después del texto, cada uno solo; si uno no sale, se le dice por qué
             try:
+                if prueba:  # el de las pruebas: lo relativo es de la carpeta de esa persona, y solo de ahí sale algo
+                    suya = os.path.realpath(os.path.join(carpeta(c), carpeta_persona(c, m["a"])))
+                    r_ = os.path.expanduser(ruta.strip().strip("`'\"«»"))
+                    ruta = os.path.realpath(r_ if os.path.isabs(r_) else os.path.join(suya, r_))
+                    if not ruta.startswith(suya + os.sep):
+                        raise ValueError("ese archivo no es de esta conversación")
                 if m["canal"] == "telegram":
                     nombre = tg_archivo(cargar(), m["a"], ruta)
                 elif m["canal"] == "app":
@@ -2736,7 +2805,7 @@ def atender(m):
                     raise ValueError("por aquí todavía no puedo mandar archivos, solo por WhatsApp o Telegram")
                 else:
                     nombre = wa_archivo(cargar(), m["a"], ruta)
-                evento("Le mandé al dueño %s" % ruta)
+                evento("Le mandé %s %s" % ("a " + tapar(m["a"]) if prueba else "al dueño", ruta))
                 anotar("entregas.jsonl", id=secrets.token_hex(5), ruta=archivo_para_dueno(cargar(), ruta, tope=0, cualquiera=True)[0], nombre=nombre, canal=m["canal"])
                 respuesta += "\n\n[archivo: %s]" % nombre
             except Exception as e:  # noqa: BLE001
@@ -2744,7 +2813,11 @@ def atender(m):
                 aviso = "No pude mandarte «%s»: %s." % (os.path.basename(ruta.strip("`'\"«» ")), str(e)[:200])
                 enviar(cargar(), m["canal"], m["a"], aviso)
                 respuesta += "\n\n" + aviso
-        if cliente:
+        if prueba:
+            anotar_cliente(c, m["canal"], m["a"], "amigo", respuesta)
+            for a in avisos:  # el de las pruebas no tiene dueño que lo lea por chat: queda en su panel
+                evento("Prueba de %s: %s" % (tapar(m["a"]), a), "aviso")
+        elif cliente:
             anotar_cliente(c, m["canal"], m["a"], "amigo", respuesta)
             for a in avisos:
                 avisar_dueno(c, "Cliente %s (%s): %s" % (m["a"], m["canal"], a))
@@ -2776,7 +2849,12 @@ def atender(m):
         listo.set()
         evento("No pude responder: %s" % e, "error")
         tarea_estado(m["ids"], "error", error=str(e)[:1000])
-        if not cliente:
+        if prueba:  # a quien está probando: corto, sin lo de adentro
+            try:
+                enviar(cargar(), m["canal"], m["a"], "Se me enredó algo y no pude terminar. Mándame tu mensaje de nuevo en un rato, porfa.")
+            except Exception:  # noqa: BLE001
+                pass
+        elif not cliente:
             anotar("conversacion.jsonl", de="sistema", canal=m["canal"], texto="No pude responder: %s" % e)
             # al dueño, nunca el error de adentro (Iván recibió 13 veces "You've hit your 5-hour limit": "¿te enfermaste?")
             texto = (descansar(m, str(e)) if CUPO.search(str(e)) else
@@ -4411,7 +4489,7 @@ def actualizar():
                 raise RuntimeError("paquete inválido")
         t.extractall(tmp, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
     src = os.path.join(tmp, "servidor")
-    for f in ("taller.py", "hilo.py", "guardia.py", "correo.py", "navegador.py", "telegram.py", "panel.html", "panel-avanzado.html", "app.html", "app-sw.js", "maestro.md", "atencion.md", "instalar.sh"):
+    for f in ("taller.py", "hilo.py", "guardia.py", "correo.py", "navegador.py", "telegram.py", "panel.html", "panel-avanzado.html", "app.html", "app-sw.js", "maestro.md", "atencion.md", "prueba.md", "reel_prueba.py", "instalar.sh"):
         if os.path.exists(os.path.join(src, f)):
             shutil.copy2(os.path.join(src, f), os.path.join(AQUI, f))
     for d_ in ("plantilla", "pasarela", "img"):
@@ -6341,6 +6419,42 @@ def _get_texto(url):
         return 0, ""
 
 
+def clave_admin():
+    """RUBEN_ADMIN_CLAVE, del entorno o de ~/.config/eltaller/admin.env: solo existe en el computador de JP."""
+    clave = os.environ.get("RUBEN_ADMIN_CLAVE", "")
+    if not clave:
+        try:
+            with open(os.path.join(HOME, ".config", "eltaller", "admin.env"), encoding="utf-8") as f:
+                clave = next((l.split("=", 1)[1].strip() for l in f if l.startswith("RUBEN_ADMIN_CLAVE=")), "")
+        except OSError:
+            pass
+    return clave
+
+
+def cli_pruebas(args):
+    """JP, 2026-12-13: este Rubén pasa a ser el de las pruebas: quien llega desde turuben.cl sin plan ni computador le
+    escribe y él le hace su reel gratis (prueba.md). `taller pruebas` lo prende (y se lo dice al reparto), `--apagar` lo
+    apaga. Solo El Taller (RUBEN_ADMIN_CLAVE)."""
+    clave, apagar = clave_admin(), "--apagar" in args
+    c = cargar()
+    tm = c["taller_meta"]
+    if not clave:
+        print("Esto solo lo hace El Taller (falta RUBEN_ADMIN_CLAVE).", file=sys.stderr)
+        return 1
+    if not es_ruben(c) or not tm.get("cliente"):
+        print("Este Rubén no está con el WhatsApp de Rubén: primero `taller ruben`.", file=sys.stderr)
+        return 1
+    st, j = http("POST", tm["base"].rstrip("/") + "/ruben/admin/pruebas", clave, {"cliente": "" if apagar else tm["cliente"]}, timeout=20)
+    if st != 200:
+        print("El reparto no lo dejó: %s" % (j.get("error") if isinstance(j.get("error"), str) else _err(j)), file=sys.stderr)
+        return 1
+    cambiar(lambda c2: c2.update(pruebas=not apagar))
+    evento("Rubén de las pruebas: %s" % ("apagado" if apagar else "prendido"))
+    print("✓ %s" % ("Ya no hace pruebas: quien llega sin plan vuelve a recibir los pasos fijos." if apagar else
+                    "Este Rubén hace los reels de prueba: quien le escriba a Rubén sin plan ni computador le llega a él."))
+    return 0
+
+
 def cli_dueno(args):
     """JP, 2026-12-11 (Fran): el código de pareo es raro para un dueño "cero tecnológico", y si le escribe a Rubén antes de
     usarlo, le contesta el Rubén de El Taller sin saber nada. Esto ata su número a este Rubén desde aquí: su primer «hola»
@@ -6349,13 +6463,7 @@ def cli_dueno(args):
     if len(num) < 8:
         print("Uso: taller dueno <número con código de país, p. ej. +56 9 1234 5678> [--forzar]", file=sys.stderr)
         return 2
-    clave = os.environ.get("RUBEN_ADMIN_CLAVE", "")
-    if not clave:
-        try:
-            with open(os.path.join(HOME, ".config", "eltaller", "admin.env"), encoding="utf-8") as f:
-                clave = next((l.split("=", 1)[1].strip() for l in f if l.startswith("RUBEN_ADMIN_CLAVE=")), "")
-        except OSError:
-            pass
+    clave = clave_admin()
     if not clave:
         print("Esto solo lo hace El Taller (falta RUBEN_ADMIN_CLAVE). Usa `taller codigo`.", file=sys.stderr)
         return 1
@@ -7263,6 +7371,8 @@ def cli(args):
         return 0
     if orden == "dueno":  # taller.py dueno <número> [--forzar]: El Taller (JP) ata el WhatsApp del dueño sin código de pareo
         return cli_dueno(args[1:])
+    if orden == "pruebas":  # taller.py pruebas [--apagar]: El Taller (JP) hace de este Rubén el de los reels de prueba
+        return cli_pruebas(args[1:])
     if orden == "adoptar":
         return cli_adoptar(args[1:])
     if orden == "tomar":  # install.sh, en un Mac: el bot de Telegram hecho a mano que ya corre aquí pasa a ser este Rubén
@@ -7292,7 +7402,7 @@ def cli(args):
 
 
 ORDENES = ("estado", "falta", "git", "ruben", "whatsapp", "pasarela", "codigo", "verificacion", "encender", "apagar", "proyecto", "sistema", "sitio", "navegador",
-           "adoptar", "tomar", "devolver", "dueno",
+           "adoptar", "tomar", "devolver", "dueno", "pruebas",
            "ayuda")
 
 
