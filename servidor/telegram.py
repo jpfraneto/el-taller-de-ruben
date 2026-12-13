@@ -7,6 +7,7 @@ pareo (t.me/<bot>?start=<código>) queda como dueño; a los demás el bot no les
 
 Python puro, sin dependencias. No sabe del negocio ni de la IA: llamar, recibir y mandar.
 """
+import http.client
 import json
 import mimetypes
 import os
@@ -45,8 +46,8 @@ def _pedir(req, timeout):
             j = json.loads(e.read() or b"{}")
         except ValueError:
             j = {"description": "HTTP %s" % e.code}
-    except (urllib.error.URLError, OSError, ValueError) as e:
-        raise Error("sin conexión con Telegram (%s)" % e) from None
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:  # (una respuesta cortada a la mitad
+        raise Error("sin conexión con Telegram (%s)" % (str(e) or type(e).__name__)) from None  # es HTTPException, no OSError)
     if not j.get("ok"):
         raise Error(j.get("description") or "Telegram no aceptó el pedido")
     return j.get("result")

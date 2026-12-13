@@ -48,7 +48,7 @@ try:  # el bot propio del dueño (0.15). Mismo cuidado que hilo.py: un copiador 
 except ImportError:
     telegram = None
 
-VERSION = "0.18.0"
+VERSION = "0.18.1"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -2570,9 +2570,11 @@ def texto_del_dueno(c, partes):
         out.append(t)
     texto = "\n\n".join(out)
     if atrasado(partes):
+        motivos = por_que_tarde(float(partes[0]["llego"]))
         texto = ("[El Taller] Este mensaje llegó a las %s con el computador apagado o sin internet; lo estás viendo recién "
-                 "ahora (%s). El Taller ya le dijo que volviste: no hace falta repetirlo.\n\n" % (
-                     time.strftime("%H:%M", time.localtime(float(partes[0]["llego"]))), time.strftime("%H:%M"))) + texto
+                 "ahora (%s). El Taller ya le dijo que volviste: no hace falta repetirlo.%s\n\n" % (
+                     time.strftime("%H:%M", time.localtime(float(partes[0]["llego"]))), time.strftime("%H:%M"),
+                     " Lo que anotó el computador en ese rato (si te pregunta por qué tardaste, es esto, no lo adivines): " + " · ".join(motivos) if motivos else "")) + texto
     return texto
 
 
@@ -3216,45 +3218,114 @@ SIN_DUENO = ("¡Hola! Acabo de nacer y todavía no sé quién es mi dueño. Si e
              "tu computador, en El Taller (es algo como K7P2-QX9M).")
 
 
-def escuchar_telegram():
+_tg = {"gen": 0, "hilo": None, "latido": 0.0, "corte": 0.0}  # el que recoge Telegram: cuál es, cuándo dio señales, desde cuándo sin conexión
+CALLADO = 180  # sin señales de él en 3 minutos (y el computador despierto): se cayó o se trabó
+
+
+def escuchar_telegram(gen=0):
     """El bot del dueño: este computador le pregunta a Telegram (sin webhook ni nada público). Lo que llega pasa por
-    llego() como cualquier mensaje; el offset avanza después, así que un mensaje no se pierde si se corta la luz."""
+    llego() como cualquier mensaje; el offset avanza después, así que un mensaje no se pierde si se corta la luz.
+    No se cae por nada (antes un error raro lo mataba sin avisar y el computador seguía "funcionando" sin recibir: el Pato de
+    Iván, 2026-12-12); si igual se calla, vigilar_despierto() pone otro (gen) y este se va apenas vuelve."""
     espera, token_ = 2, ""
-    while True:
-        c = cargar()
-        tg = c["telegram"]
-        if not telegram or not tg.get("token"):
-            time.sleep(3)
-            continue
-        if tg["token"] != token_:
-            token_, espera = tg["token"], 2
-            if tg.get("preparado") != preparado(tg) and (sys.platform == "darwin" or WIN or systemd_usuario()):
-                try:
-                    telegram.preparar(tg["token"], COMANDOS)
-                    cambiar(lambda c2: c2["telegram"].update(preparado=preparado(c2["telegram"])))
-                except telegram.Error as e:
-                    evento("No pude dejar el bot listo para crear otros: %s" % e, "aviso")
+    while _tg["gen"] == gen:
+        _tg["latido"] = time.time()
         try:
-            updates = telegram.novedades(tg["token"], int(tg.get("offset") or 0))
-        except telegram.Error as e:
-            cambiar(lambda c2, e=e: c2["telegram"].update(error=str(e)[:200]))
-            if "onflict" in str(e):  # otro programa le pregunta al mismo bot: si es el de antes, se apaga de nuevo
-                vigilar_toma()
+            c = cargar()
+            tg = c["telegram"]
+            if not telegram or not tg.get("token"):
+                time.sleep(3)
+                continue
+            if tg["token"] != token_:
+                token_, espera = tg["token"], 2
+                if tg.get("preparado") != preparado(tg) and (sys.platform == "darwin" or WIN or systemd_usuario()):
+                    try:
+                        telegram.preparar(tg["token"], COMANDOS)
+                        cambiar(lambda c2: c2["telegram"].update(preparado=preparado(c2["telegram"])))
+                    except telegram.Error as e:
+                        evento("No pude dejar el bot listo para crear otros: %s" % e, "aviso")
+            try:
+                updates = telegram.novedades(tg["token"], int(tg.get("offset") or 0))
+            except telegram.Error as e:
+                cambiar(lambda c2, e=e: c2["telegram"].update(error=str(e)[:200]))
+                if "onflict" in str(e):  # otro programa le pregunta al mismo bot: si es el de antes, se apaga de nuevo
+                    vigilar_toma()
+                elif str(e).startswith("sin conexión") and not _tg["corte"]:
+                    _tg["corte"] = time.time()
+                time.sleep(espera)
+                espera = min(60, espera * 2)
+                continue
+            if _tg["gen"] != gen:  # mientras esperaba lo reemplazaron: lo que trajo lo recoge el nuevo
+                return
+            if _tg["corte"]:
+                if time.time() - _tg["corte"] >= 30:  # (los cortes de un par de segundos no se anotan)
+                    evento("Estuve sin conexión con Telegram %s (de %s a %s): en ese rato no me llegaron mensajes" % (
+                        duracion(time.time() - _tg["corte"]), hora_corta(_tg["corte"]), hora_corta(time.time())), "aviso")
+                _tg["corte"] = 0.0
+            espera, offset = 2, int(tg.get("offset") or 0)
+            for u in updates:
+                _tg["latido"] = time.time()
+                try:
+                    b = telegram.bot_nuevo(u) if hasattr(telegram, "bot_nuevo") else None
+                    if b:
+                        threading.Thread(target=nacio_bot, args=(b,), daemon=True).start()
+                    else:
+                        tg_llego(telegram.mensaje(u))
+                except Exception as e:  # noqa: BLE001
+                    evento("Un mensaje de Telegram que no entendí: %s" % e, "error")
+                offset = max(offset, int(u.get("update_id") or 0) + 1)
+            cambiar(lambda c2, o=offset: c2["telegram"].update(offset=o, escuchando_en=time.time(), error=""))
+        except Exception as e:  # noqa: BLE001
+            evento("Telegram: la parte que recoge los mensajes tuvo un error (%s: %s); sigo" % (type(e).__name__, e), "error")
             time.sleep(espera)
             espera = min(60, espera * 2)
-            continue
-        espera, offset = 2, int(tg.get("offset") or 0)
-        for u in updates:
-            try:
-                b = telegram.bot_nuevo(u) if hasattr(telegram, "bot_nuevo") else None
-                if b:
-                    threading.Thread(target=nacio_bot, args=(b,), daemon=True).start()
-                else:
-                    tg_llego(telegram.mensaje(u))
-            except Exception as e:  # noqa: BLE001
-                evento("Un mensaje de Telegram que no entendí: %s" % e, "error")
-            offset = max(offset, int(u.get("update_id") or 0) + 1)
-        cambiar(lambda c2, o=offset: c2["telegram"].update(offset=o, escuchando_en=time.time(), error=""))
+
+
+def arrancar_telegram():
+    _tg["gen"] += 1
+    _tg["latido"] = time.time()
+    _tg["hilo"] = threading.Thread(target=escuchar_telegram, args=(_tg["gen"],), daemon=True)
+    _tg["hilo"].start()
+
+
+def vigilar_despierto():
+    """Cada 5 segundos mira el reloj. Si pasó mucho más, el computador estuvo dormido (o este programa congelado) y queda
+    anotado de cuándo a cuándo: así se sabe por qué un mensaje llegó tarde, sin adivinar. Y cuida al que recoge Telegram:
+    si se cayó o lleva CALLADO sin señales con el computador despierto, pone otro."""
+    antes = time.time()
+    while True:
+        time.sleep(5)
+        t = time.time()
+        if t - antes > 60:
+            evento("El computador estuvo dormido %s (de %s a %s): en ese rato no me llegaron mensajes" % (
+                duracion(t - antes), hora_corta(antes), hora_corta(t)), "aviso")
+            _tg["latido"] = max(_tg["latido"], t)  # recién despierto: el de Telegram está volviendo, no muerto
+        antes = t
+        h = _tg["hilo"]
+        if h is not None and (not h.is_alive() or t - _tg["latido"] > CALLADO):
+            evento("Telegram: la parte que recoge los mensajes %s; la reinicié" % (
+                "se había caído" if not h.is_alive() else "llevaba %s sin dar señales" % duracion(t - _tg["latido"])), "error")
+            arrancar_telegram()
+
+
+def duracion(seg):
+    m = int(seg // 60)
+    return "%d s" % seg if m < 1 else "%d min" % m if m < 60 else "%d h %d min" % (m // 60, m % 60)
+
+
+def hora_corta(t):
+    """«21:16», o «11-12 21:16» si no es de hoy."""
+    return time.strftime("%H:%M" if time.strftime("%Y-%m-%d", time.localtime(t)) == time.strftime("%Y-%m-%d") else "%d-%m %H:%M",
+                         time.localtime(t))
+
+
+MOTIVOS_ATRASO = ("El computador estuvo dormido", "Estuve sin conexión con Telegram", "Telegram: la parte que recoge")
+
+
+def por_que_tarde(desde):
+    """Lo que anotó este computador desde que llegó un mensaje atrasado (dormido, sin conexión, el de Telegram caído)."""
+    d = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(desde - 60))
+    return [x["texto"] for x in leer("eventos.jsonl", 300) if x.get("fecha", "") >= d and x.get("texto", "").startswith(MOTIVOS_ATRASO)][-4:]
 
 
 COMANDOS = []  # sin comandos con /: el dueño pide todo escribiendo normal (JP, 2026-12-02; antes estaba /otroruben)
@@ -7223,7 +7294,7 @@ def main():
     atajo()
     if CON_PANEL:
         anotar_puertos()  # los otros Rubén del computador saben dónde está este
-    hilos = [trabajador, cuidar_hijos, recoger_conexion, escuchar_taller, escuchar_telegram, buscar_version, hilo_espacio,
+    hilos = [trabajador, cuidar_hijos, recoger_conexion, escuchar_taller, arrancar_telegram, vigilar_despierto, buscar_version, hilo_espacio,
              vigilar_pin, esperar_historial, revisar_carpeta] + ([preparar_oido] if WIN else [])
     if CON_PANEL:
         hilos += [ThreadingHTTPServer(("127.0.0.1", PANEL_PORT), Panel).serve_forever,
