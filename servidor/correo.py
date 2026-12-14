@@ -38,6 +38,14 @@ def nuevos(carpeta):
 
 
 def nota(textos):
+    """Lo del dueño, como algo que él escribió; lo de El Taller (empieza con "[El Taller]", como el aviso de que se acaba
+    el tiempo), tal cual."""
+    taller = [t for t in textos if t.startswith("[El Taller]")]
+    textos = [t for t in textos if not t.startswith("[El Taller]")]
+    return "\n\n".join(taller + ([_nota(textos)] if textos else []))
+
+
+def _nota(textos):
     return ("[El Taller] Mientras trabajabas, el dueño te escribió:\n\n%s\n\n"
             "Tenlo en cuenta en lo que estás haciendo y contéstalo en tu respuesta final. Si cambia lo que te pidió o "
             "no sabes si quiere que sigas, pregúntaselo ahora (correo.py decir) y sigue con lo que no dependa de eso. "

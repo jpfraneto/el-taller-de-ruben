@@ -52,7 +52,7 @@ try:  # el emoji al tiro (0.19): mismo cuidado
 except ImportError:
     emoji = None
 
-VERSION = "0.19.0"
+VERSION = "0.19.1"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -150,7 +150,16 @@ CONFIG = os.path.join(PRIV, "config.json")
 LABEL = "com.eltaller.servidor" + ("." + RUBEN if RUBEN else "")
 PLIST = os.path.join(HOME, "Library", "LaunchAgents", LABEL + ".plist")
 MAX_WA, MAX_IG = 3800, 950  # largo por mensaje (WhatsApp acepta 4096, Instagram 1000)
-TIEMPO_MAX = 15 * 60       # segundos que puede pensar Claude por mensaje
+TIEMPO_MAX = 25 * 60       # segundos que puede trabajar la IA por mensaje (después se corta y entrega lo que alcanzó)
+TIEMPO_AVISO = 4 * 60      # si a esta altura Ruben no le ha dicho nada al dueño, El Taller le avisa que sigue en eso
+TIEMPO_APURO = 11 * 60     # aquí se le pide a Ruben que cierre y entregue (JP, 2026-12-13: «esto no puede volver a pasar»)
+TIEMPO_RESCATE = 4 * 60    # si igual se cortó: un último turno corto, solo para escribirle al dueño lo que alcanzó
+SE_CORTO = ("Esto tomó más de lo que da un turno y se cortó en medio. Lo que alcancé quedó guardado: escríbeme "
+            "«sigue» y continúo desde ahí.")
+RESCATE = ("[El Taller] Se acabó el tiempo de este turno y se cortó lo que estabas haciendo. No sigas trabajando ni uses "
+           "herramientas: escribe ahora mismo tu respuesta final para el dueño, como siempre, con lo que alcanzaste. Separa "
+           "lo que quedó hecho, lo que quedó a medias (y en qué punto) y que sigues apenas te diga «sigue». Nunca le digas "
+           "que te quedaste pensando ni que se te cortó: cuéntale lo que hay.")
 CODIGO_VIGENCIA = 30 * 60  # el código de pareo vence a los 30 minutos
 LIMITE_CLIENTE_DIA = int(os.environ.get("TALLER_LIMITE_CLIENTE") or 40)   # mensajes por cliente al día
 LIMITE_TOTAL_DIA = int(os.environ.get("TALLER_LIMITE_TOTAL") or 500)      # mensajes de clientes al día, en total
@@ -558,6 +567,46 @@ def wa_enviar(c, a, texto):
                          {"messaging_product": "whatsapp", "to": a, "type": "text", "text": {"body": parte}})
         if st != 200:
             raise RuntimeError("WhatsApp no aceptó el mensaje: " + _err(j))
+        recordar_cita(str(((j or {}).get("messages") or [{}])[0].get("id") or ""), "ruben", parte)
+
+
+CITAS = os.path.join(PRIV, "citas.json")  # id de WhatsApp → quién y qué dijo (los últimos ~600 mensajes del chat del dueño)
+_citas_lock = threading.Lock()
+
+
+def recordar_cita(mid, quien, texto):
+    """Guarda qué decía un mensaje del chat, para cuando el dueño le responde a ese mensaje en particular."""
+    if not mid:
+        return
+    try:
+        with _citas_lock:
+            try:
+                d = json.load(open(CITAS, encoding="utf-8"))
+            except (OSError, ValueError):
+                d = {}
+            d[mid] = [quien, (texto or "")[:700]]
+            if len(d) > 800:
+                d = dict(list(d.items())[-600:])
+            with open(CITAS + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(d, f, ensure_ascii=False)
+            os.replace(CITAS + ".tmp", CITAS)
+    except OSError:
+        pass
+
+
+def con_cita(texto, cita):
+    """Cuando el dueño responde a un mensaje específico (lo cita en WhatsApp), Ruben ve a cuál (JP, 2026-12-13: «tienes que
+    entender cuando te responden a un mensaje específico»)."""
+    if not cita:
+        return texto
+    try:
+        quien, dijo = json.load(open(CITAS, encoding="utf-8")).get(cita) or ("", "")
+    except (OSError, ValueError):
+        quien, dijo = "", ""
+    if not dijo:
+        return "[Le responde a un mensaje anterior de este chat que no tengo guardado: si no se entiende a cuál, pregúntale]\n" + texto
+    return "[Le responde a %s: «%s»]\n%s" % ("este mensaje tuyo" if quien == "ruben" else "este mensaje suyo de antes",
+                                            dijo.replace("\n", " "), texto)
 
 
 ARCHIVO_MAX = 40 << 20  # lo que el reparto alcanza a tener en memoria (WhatsApp deja documentos de hasta 100 MB)
@@ -807,7 +856,8 @@ def recibir(c, datos):
                         if x.get("caption"):
                             texto += " " + x["caption"]
                     out.append({"canal": "whatsapp", "de": m.get("from", ""), "mid": m.get("id", ""), "texto": texto or "",
-                                "media": media, "ts": float(m.get("timestamp") or 0) or None, "linea": m.get("ruben_linea")})
+                                "media": media, "ts": float(m.get("timestamp") or 0) or None, "linea": m.get("ruben_linea"),
+                                "cita": str((m.get("context") or {}).get("id") or "")})
         elif obj == "instagram":
             mias = {str(x.get("id")) for x in c["instagram"].get("cuentas") or []} | {str(c["instagram"]["ig_user_id"])}
             if str(e.get("id")) not in mias:
@@ -947,7 +997,7 @@ def tarea_estado(ids, estado, **extra):
         con.close()
 
 
-def llego(canal, de, mid, texto, media=None, ts=None, quien="", linea=None):
+def llego(canal, de, mid, texto, media=None, ts=None, quien="", linea=None, cita=""):
     """Un mensaje real llegó por Meta. El dueño habla con Claude completo; los clientes, con el que atiende.
     Lo del dueño queda en la cola en disco ANTES de que el relay avance su cursor: si se corta la luz, no se pierde."""
     if not primera_vez(mid):
@@ -956,6 +1006,9 @@ def llego(canal, de, mid, texto, media=None, ts=None, quien="", linea=None):
     if de in c["dueno"].get(canal, []):
         if canal == "whatsapp" and mid and c["encendido"]:
             threading.Thread(target=reaccion_al_tiro, args=(c, de, mid, texto, media), daemon=True).start()
+        if canal == "whatsapp":
+            recordar_cita(mid, "dueno", texto)
+            texto = con_cita(texto, cita)
         anotar("conversacion.jsonl", de="dueno", canal=canal, texto=texto)
         if canal == "telegram" and c["telegram"].get("pide_ig"):  # lo que contesta al saludo (que no pasó por la IA)
             ig = usuario_instagram(texto) if not media else ""
@@ -1245,14 +1298,14 @@ class Parado(Exception):
     """El dueño dijo que parara mientras Ruben trabajaba: se cortó su IA."""
 
 
-def correr_ia(cmd, cwd, env, entrada=None):
+def correr_ia(cmd, cwd, env, entrada=None, tiempo=TIEMPO_MAX):
     """Corre la IA (como subprocess.run) dejando su proceso a mano: si el dueño dice "para", se corta con todo lo que
     abrió (su grupo de procesos)."""
     p = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.PIPE if entrada is not None else subprocess.DEVNULL,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
     _proceso.update(p=p, parado=False)
     try:
-        out, err = p.communicate(entrada, timeout=TIEMPO_MAX)
+        out, err = p.communicate(entrada, timeout=tiempo)
     except subprocess.TimeoutExpired:
         cortar_ia()
         p.communicate()
@@ -1318,7 +1371,7 @@ def correr_claude(c, base, cwd, sid, guardar_sid, canal="dueno", env_extra=None,
         try:
             r = correr_ia(cmd, cwd, env, entrada)
         except subprocess.TimeoutExpired:
-            return "Me quedé pensando demasiado y se me cortó. ¿Me lo dices de nuevo, más corto?"
+            return rescatar_claude(c, base, cwd, cmd, env, entrada, guardar_sid, canal)
         try:
             j = json.loads(r.stdout)
         except ValueError:
@@ -1332,6 +1385,45 @@ def correr_claude(c, base, cwd, sid, guardar_sid, canal="dueno", env_extra=None,
             evento("No pude retomar la conversación (%s); empiezo una nueva" % (j.get("result") or r.stderr[-200:]).strip(), "aviso")
             continue
         raise RuntimeError((j.get("result") or r.stderr or r.stdout or "Claude no respondió")[-400:])
+
+
+def sesion_de(cmd):
+    """La sesión de Claude que usaba un comando (--resume o --session-id)."""
+    for o in ("--resume", "--session-id"):
+        if o in cmd:
+            return cmd[cmd.index(o) + 1]
+    return ""
+
+
+def rescatar_claude(c, base, cwd, cmd, env, entrada, guardar_sid, canal):
+    """Se acabó el tiempo y se cortó: en vez de "me quedé pensando", un turno corto en la misma sesión (ahí está todo lo
+    que alcanzó) solo para que le escriba al dueño lo que hay. Si eso tampoco sale, SE_CORTO (y su «sigue» retoma)."""
+    sid = sesion_de(cmd)
+    evento("Ruben llegó al tope de %d minutos: le pido que entregue lo que alcanzó" % (TIEMPO_MAX // 60), "aviso")
+    if not sid:
+        return SE_CORTO
+    guardar_sid(sid)  # lo que alcanzó queda en esa sesión: su «sigue» la retoma
+    r_ = [x for x in base]
+    if entrada is None:
+        r_[2] = RESCATE
+    else:
+        entrada = RESCATE
+    if "--settings" in r_:  # sin el correo: que no le lleguen más cosas, solo escribir
+        r_[r_.index("--settings") + 1] = json.dumps(ajustes_guardia(""))
+    r_ += ["--resume", sid] + (["--model", c["modelo"]] if c.get("modelo") else [])
+    i = cmd.index(r_[0]) if r_[0] in cmd else 0
+    try:
+        r = correr_ia(cmd[:i] + r_, cwd, env, entrada, TIEMPO_RESCATE)
+        j = json.loads(r.stdout)
+    except Parado:
+        raise
+    except (subprocess.TimeoutExpired, ValueError):
+        return SE_CORTO
+    if j.get("session_id") and not j.get("is_error") and (j.get("result") or "").strip():
+        anotar_uso(j, canal)
+        guardar_sid(j["session_id"])
+        return j["result"]
+    return SE_CORTO
 
 
 def contexto_claude(cwd, sid, j):
@@ -1471,7 +1563,7 @@ def agente_codex(c, p):
         try:
             r = correr_ia(cmd, p["cwd"], env, prompt)
         except subprocess.TimeoutExpired:
-            return "Me quedé pensando demasiado y se me cortó. ¿Me lo dices de nuevo, más corto?"
+            return SE_CORTO
         hilo, textos, uso, falla = "", [], {}, ""
         for linea in r.stdout.splitlines():
             try:
@@ -1546,7 +1638,7 @@ def agente_grok(c, p):
         try:
             r = correr_ia(cmd, p["cwd"], env)
         except subprocess.TimeoutExpired:
-            return "Me quedé pensando demasiado y se me cortó. ¿Me lo dices de nuevo, más corto?"
+            return SE_CORTO
         try:
             j = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
         except ValueError:
@@ -2585,6 +2677,24 @@ def cartero(c, m, listo):
             except OSError:
                 pass
     vistos, entregados = set(m["ids"]) | set(m.get("lote") or []), {}  # lo del mismo lote lo atiende el trabajador después
+    t0, reloj = time.time(), {"dijo": False, "aviso": False, "apuro": False}
+
+    def a_tiempo():
+        """Un trabajo largo nunca termina en silencio (JP, 2026-12-13): a los TIEMPO_AVISO, si Ruben no le ha dicho nada,
+        El Taller le cuenta al dueño que sigue en eso; a los TIEMPO_APURO, le pide a Ruben que cierre y entregue."""
+        t = time.time() - t0
+        if t > TIEMPO_AVISO and not reloj["dijo"] and not reloj["aviso"]:
+            reloj["aviso"] = True
+            enviar(cargar(), m["canal"], m["a"], "Sigo en esto, me está tomando unos minutos. Te aviso apenas lo tenga.")
+            anotar("conversacion.jsonl", de="amigo", canal=m["canal"], texto="(sigo en esto)")
+        if t > TIEMPO_APURO and not reloj["apuro"]:
+            reloj["apuro"] = True
+            with open(os.path.join(ent, ".tmp"), "w", encoding="utf-8") as f:
+                f.write("[El Taller] Llevas %d minutos en este turno. Cierra ya: deja guardado lo que tengas y escribe tu "
+                        "respuesta final en los próximos 2 o 3 minutos (lo hecho, lo que falta y en qué punto quedó; lo que "
+                        "falta lo sigues en el próximo mensaje). Un trabajo a medias contado vale más que uno que se corta."
+                        % (TIEMPO_APURO // 60))
+            os.replace(os.path.join(ent, ".tmp"), os.path.join(ent, "%09d-taller.txt" % 0))
 
     def ronda():
         for n in sorted(x for x in os.listdir(sal) if x.endswith(".txt")):
@@ -2593,6 +2703,7 @@ def cartero(c, m, listo):
                 texto = open(ruta, encoding="utf-8").read().strip()[:3000]
                 os.remove(ruta)
                 if texto:
+                    reloj["dijo"] = True
                     enviar(cargar(), m["canal"], m["a"], para_chat(texto, m["canal"]))
                     anotar("conversacion.jsonl", de="amigo", canal=m["canal"], texto=texto)
                     evento("Ruben le escribió al dueño mientras trabajaba")
@@ -2622,6 +2733,7 @@ def cartero(c, m, listo):
     while not listo.wait(1):
         try:
             ronda()
+            a_tiempo()
         except Exception as e:  # noqa: BLE001
             evento("El correo de Ruben falló: %s" % e, "error")
     try:
