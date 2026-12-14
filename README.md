@@ -65,6 +65,7 @@ de todo. Si no lo tienes, Rubén te entrevista el primer día y lo escribe conti
 | `servidor/` | lo que corre en tu computador: `taller.py` (servidor, panel, cola, caja, adaptadores de IA, actualizaciones), `hilo.py` (la conversación en tramos y su memoria), `correo.py` (lo que llega mientras trabaja), `navegador.py` (su Brave, con perfil propio), `guardia.py`, `maestro.md` (cómo trabaja Rubén), el panel y `PLANO.md` (lo que Rubén tiene que ser en cualquier computador) |
 | `plantilla/` | la carpeta de un negocio recién nacido: su memoria (`negocio/`) y sus skills |
 | `reels/` | los reels en tu computador |
+| `editor/` | turuben.cl/editar: el editor de video que corre entero en el teléfono (grabar → «Déjamelo a mí» → reel con subtítulos, sin subir el video a ningún lado). `npm run build` lo deja en `puerta/puerta/editar/`; ver `editor/README.md` |
 | `puerta/` | turuben.cl: la página (la misión 0: sigue la instalación en vivo, `/avance/<t>`) y desde donde se baja Rubén (`publicar.sh` deja ahí el paquete firmado) |
 | `reparto/` | reparto.turuben.cl, un Worker de Cloudflare: conectar con Meta (Instagram, WhatsApp: `/relay`), y @elgalponderubenbot, el bot compartido de antes, que siguen usando los Rubén que nacieron antes de 0.15. Los mensajes de un Rubén nuevo no pasan por aquí. `cd reparto && npx wrangler deploy` |
 | `docs/` | historia |

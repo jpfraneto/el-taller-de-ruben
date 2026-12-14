@@ -1,0 +1,24 @@
+{
+  "name": "ruben-editor",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "e2e": "playwright test",
+    "fixtures": "node scripts/fixtures.mjs",
+    "bench": "node scripts/bench.mjs"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "4.3.2",
+    "@mediabunny/aac-encoder": "1.66.5",
+    "mediabunny": "1.66.5"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "typescript": "6.0.3",
+    "vite": "8.4.0",
+    "vitest": "5.1.1"
+  }
+}

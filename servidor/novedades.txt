@@ -1,3 +1,4 @@
+Rubén te reacciona con un emoji apenas le escribes por WhatsApp, y lo que le pides directo en tu chat lo hace al tiro, sin pedirte PIN.
 Rubén se actualiza solo cuando no está trabajando: prueba cada versión antes de instalarla y, si una nueva no arranca, vuelve sola a la anterior. Y si Telegram le entrega un mensaje tarde, queda anotado por qué.
 Por dentro: El Taller ahora le hace un reel de prueba gratis a quien llega nuevo a turuben.cl. Tu Rubén sigue igual.
 Ahora le puedes pedir a Rubén por el chat que se actualice («actualízate»): instala la versión nueva, se reinicia y te avisa cuando volvió.

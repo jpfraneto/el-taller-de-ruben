@@ -1,0 +1,11 @@
+{
+  "name": "Rubén te edita el video",
+  "short_name": "Rubén edita",
+  "start_url": "/editar/",
+  "scope": "/editar/",
+  "display": "standalone",
+  "background_color": "#ece3cf",
+  "theme_color": "#ece3cf",
+  "lang": "es-CL",
+  "icons": [{ "src": "ruben.jpg", "sizes": "256x256", "type": "image/jpeg" }]
+}

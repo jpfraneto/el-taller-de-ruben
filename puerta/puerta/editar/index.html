@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ece3cf">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Rubén te edita el video</title>
+<meta name="description" content="Grábate hablando de tu negocio y Rubén lo deja listo para Instagram. Todo pasa en tu teléfono: tu video no se sube a ningún lado.">
+<link rel="icon" href="ruben.jpg">
+<link rel="apple-touch-icon" href="ruben.jpg">
+<link rel="manifest" href="manifest.webmanifest">
+<!-- El editor de Rubén (2026-12-13): grabar o elegir un video, y Rubén lo edita EN el teléfono (pausas, subtítulos,
+     vertical) y entrega un MP4. Nada del video sale del dispositivo: la página solo puede hablar con turuben.cl (CSP de
+     src/worker.js de la puerta) y lo único que baja es la página y el modelo de voz. Código: editor/ en el repo. -->
+  <script type="module" crossorigin src="/editar/assets/index-BYTivOw9.js"></script>
+  <link rel="stylesheet" crossorigin href="/editar/assets/index-XnYFxq_M.css">
+</head>
+<body>
+<div id="app">
+  <header class="barra">
+    <img src="ruben.jpg" alt="" class="cara">
+    <div><b>Rubén</b><small id="sub">te edita el video</small></div>
+  </header>
+
+  <main>
+    <!-- 1 · inicio -->
+    <section id="s-inicio" class="pantalla activa">
+      <div class="globo">
+        <h1>¿Qué quieres contar hoy?</h1>
+        <p>Grábate hasta un minuto hablando de tu negocio. Yo le saco las pausas, le pongo subtítulos y lo dejo listo para Instagram.</p>
+      </div>
+      <div id="seguir" class="tarjeta" hidden>
+        <p>Tienes un video a medias.</p>
+        <div class="fila"><button class="boton" id="b-seguir">Seguir</button><button class="boton suave" id="b-descartar">Empezar otro</button></div>
+      </div>
+      <div class="acciones">
+        <button class="boton grande" id="b-grabar">Grábate</button>
+        <label class="boton grande suave" id="b-elegir">Elegir un video<input type="file" accept="video/*" id="f-elegir" hidden></label>
+        <label class="enlace" id="b-camara-nativa">o usa la cámara del teléfono<input type="file" accept="video/*" capture="user" id="f-camara" hidden></label>
+      </div>
+      <p id="no-se-puede" class="aviso" hidden></p>
+    </section>
+
+    <!-- 1b · los reels que Rubén eligió de un video que le mandaron por WhatsApp (llega con su link: #r=…) -->
+    <section id="s-plan" class="pantalla">
+      <div class="globo">
+        <h1 id="plan-titulo">Buscando tus reels…</h1>
+        <p id="plan-texto"></p>
+      </div>
+      <ol class="reels" id="plan-reels"></ol>
+      <p id="plan-aviso" class="aviso" hidden></p>
+      <div class="acciones">
+        <label class="boton grande" id="b-original">Elegir el video original<input type="file" accept="video/*" id="f-original" hidden></label>
+        <button class="boton suave" id="b-igual" hidden>Usar este igual</button>
+      </div>
+    </section>
+
+    <!-- 2 · grabar -->
+    <section id="s-grabar" class="pantalla negra">
+      <video id="v-camara" playsinline muted autoplay></video>
+      <div class="sobre-camara">
+        <div class="pista" id="pista">Cuenta qué vendes, a quién, y por qué te van a elegir.</div>
+        <div class="reloj" id="reloj">0:00 <span>/ 1:00</span></div>
+        <div class="controles">
+          <button class="redondo chico" id="b-cancelar-grab" aria-label="Volver">✕</button>
+          <button class="disparador" id="b-disparar" aria-label="Grabar"><i></i></button>
+          <button class="redondo chico" id="b-girar" aria-label="Cambiar de cámara">⟲</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3 · revisar el original -->
+    <section id="s-revisar" class="pantalla">
+      <div class="marco"><video id="v-original" playsinline controls></video></div>
+      <p id="info-original" class="nota"></p>
+      <p id="sin-copia" class="aviso" hidden>Este navegador no me deja guardar una copia (¿estás en una ventana privada?). Tu video está bien, pero no cierres esta pestaña hasta guardar el resultado.</p>
+      <div class="acciones" id="acciones-revisar">
+        <button class="boton grande" id="b-editar">Déjamelo a mí</button>
+        <button class="boton suave" id="b-otro">Grabar o elegir otro</button>
+      </div>
+      <div id="permiso-modelo" class="tarjeta permiso" hidden>
+        <p><b>Para escribir los subtítulos</b> necesito bajar mi oído una sola vez: <span id="peso-modelo">80 MB</span>. Mejor con Wi‑Fi. Después funciona sin internet.</p>
+        <div class="fila"><button class="boton" id="b-bajar">Bajar y seguir</button><button class="boton suave" id="b-sin-subs">Sin subtítulos esta vez</button></div>
+      </div>
+    </section>
+
+    <!-- 4 · trabajando -->
+    <section id="s-trabajo" class="pantalla">
+      <div class="trabajo">
+        <img src="ruben.jpg" alt="" class="cara grande latido">
+        <p class="paso" id="paso" aria-live="polite">Estoy escuchando lo que dijiste…</p>
+        <div class="barra-avance"><i id="avance"></i></div>
+        <p class="detalle" id="detalle"></p>
+        <ul class="hecho" id="hecho"></ul>
+        <p class="nota" id="pantalla-prendida">Deja la pantalla prendida mientras trabajo.</p>
+        <button class="boton suave" id="b-cancelar">Cancelar</button>
+      </div>
+    </section>
+
+    <!-- 5 · listo -->
+    <section id="s-listo" class="pantalla">
+      <h2 class="titulo">Mira cómo quedó</h2>
+      <div class="segmento" role="tablist">
+        <button id="t-despues" class="activo" role="tab">Después</button>
+        <button id="t-antes" role="tab">Antes</button>
+      </div>
+      <div class="marco"><video id="v-resultado" playsinline controls></video></div>
+      <p class="nota" id="resumen"></p>
+      <p id="sin-copia-listo" class="aviso" hidden>No pude guardar una copia en este navegador: guarda o comparte el video antes de cerrar esta pestaña.</p>
+      <div class="acciones">
+        <button class="boton grande" id="b-guardar">Guardar video</button>
+        <button class="boton grande suave" id="b-compartir" hidden>Compartir</button>
+        <p class="nota" id="pista-fotos" hidden>Para dejarlo en Fotos: Compartir → Guardar video.</p>
+        <div class="fila"><button class="boton suave" id="b-ajustar">Ajustar</button><button class="boton suave" id="b-nuevo">Hacer otro</button><button class="boton suave" id="b-reels" hidden>Ver los otros reels</button></div>
+      </div>
+    </section>
+
+    <!-- 6 · ajustar (vista previa sin renderizar) -->
+    <section id="s-ajustar" class="pantalla">
+      <div class="marco vivo"><canvas id="c-vista" width="540" height="960"></canvas><button class="play" id="b-play" aria-label="Ver">▶</button></div>
+      <input type="range" id="r-tiempo" min="0" max="1000" value="0" aria-label="Momento">
+      <div class="ajustes">
+        <div class="ajuste"><span>Encuadre</span>
+          <div class="segmento chico"><button data-encuadre="fill">Llenar</button><button data-encuadre="fit">Mostrar todo</button></div></div>
+        <div class="ajuste" id="a-zoom"><span>Acercar</span><input type="range" id="r-zoom" min="100" max="250" value="100"></div>
+        <p class="nota" id="n-arrastra">Arrastra el video para moverlo.</p>
+        <div class="ajuste" id="a-pausas"><span>Pausas</span>
+          <div class="segmento chico"><button data-pausas="0.35">Cortar más</button><button data-pausas="0.55">Normal</button><button data-pausas="0.9">Cortar menos</button></div></div>
+        <div class="ajuste"><span>Subtítulos</span>
+          <div class="segmento chico"><button data-subs="1">Sí</button><button data-subs="0">No</button></div></div>
+        <details id="d-textos"><summary>Arreglar una palabra de los subtítulos</summary><div id="textos"></div></details>
+      </div>
+      <div class="acciones">
+        <button class="boton grande" id="b-aplicar">Guardar los cambios</button>
+        <button class="boton suave" id="b-volver">Volver sin cambiar</button>
+      </div>
+    </section>
+
+    <!-- error -->
+    <section id="s-error" class="pantalla">
+      <div class="globo"><h2 id="error-titulo">Algo se trabó</h2><p id="error-texto"></p></div>
+      <div class="acciones"><button class="boton grande" id="b-reintentar">Probar otra vez</button><button class="boton suave" id="b-inicio">Volver al inicio</button></div>
+    </section>
+  </main>
+
+  <footer>
+    <button class="privado" id="b-privado" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h1zm2 0h6V7a3 3 0 0 0-6 0v3z"/></svg>
+      Tu video se procesa en este dispositivo. Rubén no lo sube a ningún servidor.
+    </button>
+    <div id="privado-mas" hidden>
+      <p>El video, el audio, lo que dices y los subtítulos se quedan en tu teléfono. De internet solo se bajan esta página y el oído de Rubén (una vez). <span id="sin-internet"></span></p>
+      <details><summary>Avanzado</summary>
+        <div class="avanzado">
+          <label>Oído de Rubén <select id="sel-modelo"></select></label>
+          <button class="boton suave chico" id="b-olvidar">Borrar lo que bajé</button>
+          <pre id="diag"></pre>
+          <button class="boton suave chico" id="b-edl" hidden>Bajar las decisiones (EDL)</button>
+        </div>
+      </details>
+    </div>
+  </footer>
+</div>
+</body>
+</html>

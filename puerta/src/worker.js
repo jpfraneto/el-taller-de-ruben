@@ -4,6 +4,8 @@
 // and each <marca>.eltallerderuben.cl to its prototype on <marca>.jpfraneto.com.
 // staging.turuben.cl (wrangler env "staging"): the same site before it goes live, so JP sees the page, the OG
 // preview and everything from his phone. It answers like the root domain and is never indexed.
+import { editar } from "./editar.js";
+
 export default {
   async fetch(request, env) {
     const r = await responder(request, env);
@@ -53,6 +55,9 @@ async function responder(request, env) {
       if (/\.(sh|ps1|sig)$/.test(url.pathname)) h.set("content-type", "text/plain; charset=utf-8");
       return new Response(r.body, { status: r.status, headers: h });
     }
+    // el editor de video de Rubén, todo en el teléfono (src/editar.js, código en editor/)
+    const ed = await editar(request, (r) => env.ASSETS.fetch(r));
+    if (ed) return ed;
     if (url.pathname === "/" || url.pathname === "/cuentas.json" || url.pathname === "/conversacion.json" || url.pathname.startsWith("/img/")) return env.ASSETS.fetch(request);
     // la escena 3D de la puerta (titere/web, publicada con titere/publicar-escena.sh): Rubén, el bosque y el código de la página
     if (url.pathname.startsWith("/escena/")) return env.ASSETS.fetch(request);
