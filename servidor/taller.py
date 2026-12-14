@@ -14,6 +14,7 @@ Variables (pruebas): TALLER_HOME (carpeta del negocio va adentro, por defecto ~/
   TALLER_PRIV (config y secretos, por defecto ~/Library/Application Support/ElTaller)
   TALLER_PANEL_PORT / TALLER_WEBHOOK_PORT · TALLER_GRAPH_BASE / TALLER_IG_BASE (Graph falso) · TALLER_CLAUDE
 """
+import array
 import base64
 import difflib
 import hashlib
@@ -21,6 +22,7 @@ import hmac
 import html
 import itertools
 import json
+import math
 import mimetypes
 import os
 import re
@@ -37,6 +39,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 try:  # la conversación en tramos (hilo.py, v0.14). Un computador que se actualizó desde la 0.13 no lo trae hasta la
@@ -56,7 +59,7 @@ try:  # Los instaladores anteriores todavía no copian este módulo.
 except ImportError:
     higgsfield = None
 
-VERSION = "0.20.0"
+VERSION = "0.21.0"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -1725,6 +1728,20 @@ def correr_agente(c, pedido):
     return AGENTES[nombre](c, pedido)
 
 
+REELS_INSTRUCCIONES = """
+## Reels de un video que te mandó (se arman en su teléfono)
+Cuando te manda un video hablando, El Taller ya lo escuchó: en su mensaje viene lo que dice, frase por frase, con el
+segundo donde empieza cada una. Si quiere reels (o te lo mandó para eso), elígelos tú: hasta 8, cada uno se entiende
+solo, de 15 a 60 segundos, y parte con algo que enganche. Termina tu respuesta con una línea sola:
+`>> REELS: {"video": "<ruta del video>", "reels": [{"titulo": "…", "tramos": [[inicio, fin], …]}]}`
+Los tramos son segundos del video, en el orden en que van en el reel (puedes saltarte partes o poner primero una frase
+del final). Corta en frases completas: empieza un poco antes de su primera palabra y termina después de la última.
+El Taller le manda un link: lo abre en su teléfono, elige el original de su galería y los reels se arman ahí, en calidad
+completa, con subtítulos y sin las pausas largas; el video no sube. Para esto no le pidas >> SUBIR. Tú no inventes el
+link ni prometas cómo quedan: dile qué elegiste y por qué, corto.
+"""
+
+
 def pensar(c, mensaje, confirmado=False, abre=False, tramo=None):
     """Ruben para el dueño: con sus herramientas, sin preguntar, en la carpeta del negocio (dentro de la caja).
     Sin conectores ni MCP (--strict-mcp-config): nada de Gmail, Drive ni nada que no sea la carpeta.
@@ -1752,6 +1769,8 @@ def pensar(c, mensaje, confirmado=False, abre=False, tramo=None):
                 "Está abierta: la cambias cuando él te lo pide, sin PIN (ver «Sin frenos»)." if libre else
                 "En este turno el dueño la abrió con su PIN: puedes cambiarla." if abre else
                 "La puedes leer; cambiarla necesita su PIN (ver «Cuando quiere cambiar cómo funciona el sistema»)."))
+        if reels_telefono(c):
+            maestro += REELS_INSTRUCCIONES
         if libre:
             maestro += ("\n## Sin frenos (lo decidió el dueño, 2026-12-13: «el dueño manda y tiene control completo desde esta "
                         "conversación»)\nEsto manda sobre «Lo que espera su sí», «Cuando quiere cambiar cómo funciona el "
@@ -2408,6 +2427,7 @@ SISTEMA = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?SISTEMA\s*:\s*(.+?)[*_`\s]*$", re.
 ARCHIVO = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?ARCHIVO\s*:\s*(.+?)\s*$", re.M)  # mandarle un archivo al dueño
 APP_MARCA = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?APP[*_`\s]*$", re.M)  # el dueño quiere la app: El Taller le manda el link
 SUBIR_MARCA = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?SUBIR[*_`\s]*$", re.M)  # un link para mandar videos en calidad completa
+REELS_MARCA = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?REELS\s*:\s*(\{.*\})[*_`\s]*$", re.M)  # los reels que eligió: se arman en su teléfono
 ACTUALIZAR_MARCA = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?ACTUALIZAR[*_`\s]*$", re.M)  # el dueño pidió que se actualice: El Taller lo hace
 SILENCIO = "(silencio)"  # lo que responde Rubén en un grupo cuando el mensaje no era para él
 OTRO_RUBEN = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?OTRO\s+RUB[EÉ]N\s*:\s*(.+?)[*_`\s]*$", re.M)  # el dueño quiere otro Rubén
@@ -2617,6 +2637,86 @@ def transcribir(ruta):
             os.remove(wav)
         except OSError:
             pass
+
+
+OIDO_VIDEO_MAX = 15 * 60   # un video más largo no se escucha entero (los reels del teléfono, plan.ts)
+HUELLA_SEGUNDOS = 120       # cuánto de su volumen va en el plan: lo justo para reconocer el original en el teléfono
+
+
+def oir_video(ruta):
+    """Un video del dueño, escuchado para elegir sus reels (2026-12-14): lo que dice, palabra por palabra con su segundo,
+    y su «huella» (el volumen cada 10 ms de los primeros HUELLA_SEGUNDOS), con la que su teléfono reconoce el original
+    aunque WhatsApp lo haya comprimido. Queda al lado del video (<video>.oido.json) y se reusa. None si no se pudo."""
+    piezas = oido()
+    if not piezas:
+        return None
+    lado = ruta + ".oido.json"
+    try:
+        if os.path.getmtime(lado) >= os.path.getmtime(ruta):
+            with open(lado, encoding="utf-8") as f:
+                return json.load(f)
+    except (OSError, ValueError):
+        pass
+    whisper, ffmpeg, modelo = piezas
+    wav = ruta + ".oido.wav"
+    try:
+        subprocess.run([ffmpeg, "-nostdin", "-loglevel", "error", "-y", "-i", ruta, "-t", str(OIDO_VIDEO_MAX), "-vn",
+                        "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav], check=True, capture_output=True, timeout=300)
+        with wave.open(wav, "rb") as w:
+            n = w.getnframes()
+            muestras = array.array("h", w.readframes(min(n, 16000 * HUELLA_SEGUNDOS)))
+        if sys.byteorder == "big":
+            muestras.byteswap()
+        huella = bytearray()
+        for i in range(0, len(muestras) - 159, 160):
+            e = sum(x * x for x in muestras[i:i + 160]) / (160 * 32768.0 * 32768.0)
+            huella.append(max(0, min(255, round(10 * math.log10(e + 1e-10) + 100))))
+        base = ruta + ".oido"
+        r = subprocess.run([whisper, "-m", modelo, "-l", "es", "-np", "-ml", "1", "-sow", "-oj", "-of", base, "-f", wav]
+                           + (["-t", str(min(8, os.cpu_count() or 4))] if WIN else []), capture_output=True, text=True,
+                           timeout=max(600, n // 16000 * 2))
+        with open(base + ".json", encoding="utf-8", errors="replace") as f:
+            segs = json.load(f).get("transcription") or []
+        os.remove(base + ".json")
+        if r.returncode != 0:
+            return None
+        palabras = []
+        for x in segs:
+            t = (x.get("text") or "").strip()
+            if not t or re.fullmatch(r"\[.*\]|\(.*\)", t):
+                continue
+            a, b = x["offsets"]["from"] / 1000, x["offsets"]["to"] / 1000
+            if re.fullmatch(r"[^\w¿¡]+", t) and palabras:  # la puntuación sola va pegada a la palabra de antes
+                palabras[-1]["text"] += t
+                continue
+            palabras.append({"text": t, "start": round(a, 2), "end": round(max(b, a + 0.02), 2)})
+        o = {"version": 1, "duracion": round(n / 16000, 2), "palabras": palabras,
+             "huella": {"hop": 0.01, "db": base64.b64encode(bytes(huella)).decode()}}
+        with open(lado, "w", encoding="utf-8") as f:
+            json.dump(o, f, ensure_ascii=False)
+        return o
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError, wave.Error):
+        return None
+    finally:
+        for x in (wav,):
+            try:
+                os.remove(x)
+            except OSError:
+                pass
+
+
+def frases(palabras, tope=9000):
+    """Lo que dice un video, en frases con el segundo donde empieza cada una: «[12.4] …». Para que Rubén elija tramos."""
+    out, cur = [], []
+    for i, w in enumerate(palabras):
+        if cur and (w["start"] - palabras[i - 1]["end"] > 0.6 or len(cur) >= 22 or re.search(r"[.!?…]$", cur[-1]["text"])):
+            out.append("[%.1f] %s" % (cur[0]["start"], " ".join(x["text"] for x in cur)))
+            cur = []
+        cur.append(w)
+    if cur:
+        out.append("[%.1f] %s" % (cur[0]["start"], " ".join(x["text"] for x in cur)))
+    texto = " ".join(out)
+    return texto if len(texto) <= tope else texto[:tope].rsplit(" [", 1)[0] + " […sigue; todo en el .oido.json]"
 
 
 def pendientes():
@@ -2831,8 +2931,13 @@ def texto_del_dueno(c, partes):
             try:
                 rel = bajar_media(c, media)
                 dijo = transcribir(os.path.join(carpeta(c), rel)) if media["tipo"] == "audio" else ""
+                oyo = oir_video(os.path.join(carpeta(c), rel)) if media["tipo"] == "video" and reels_telefono(c) else None
                 t = t.replace("[%s]" % nombre, "[%s que mandó, guardada en %s%s%s]" % (
-                    nombre, rel, ". El Taller lo pasó a texto; dice: «%s»" % dijo if dijo else "",
+                    nombre, rel, ". El Taller lo pasó a texto; dice: «%s»" % dijo if dijo else
+                    ". El Taller lo escuchó (dura %.0f s; cada frase con el segundo donde empieza): «%s»" % (oyo["duracion"], frases(oyo["palabras"]))
+                    if oyo and oyo["palabras"] else "",
+                    ". Llegó por WhatsApp, que comprime los videos: si quiere reels, elígelos tú (>> REELS) y se arman en su "
+                    "teléfono con el original" if oyo and oyo["palabras"] and media.get("canal", "whatsapp") == "whatsapp" else
                     ". Llegó por WhatsApp, que comprime los videos: si es para un reel o algo que se publica, ofrécele "
                     "mandarlo en calidad completa (>> SUBIR)" if media["tipo"] == "video" and media.get("canal", "whatsapp") == "whatsapp" else ""), 1)
                 evento("Guardé %s del dueño en %s%s" % (nombre, rel, " (transcrito)" if dijo else ""))
@@ -2959,7 +3064,8 @@ def atender(m):
         pide_app = bool(APP_MARCA.search(crudo)) and del_dueno
         pide_subir = bool(SUBIR_MARCA.search(crudo)) and del_dueno and m["canal"] != "app"
         pide_actualizar = bool(ACTUALIZAR_MARCA.search(crudo)) and del_dueno
-        crudo = ACTUALIZAR_MARCA.sub("", SUBIR_MARCA.sub("", APP_MARCA.sub("", crudo)))
+        reels = REELS_MARCA.findall(crudo)[-1:] if del_dueno and reels_telefono(c) else []
+        crudo = REELS_MARCA.sub("", ACTUALIZAR_MARCA.sub("", SUBIR_MARCA.sub("", APP_MARCA.sub("", crudo))))
         respuesta = para_chat(OTRO_RUBEN.sub("", ARCHIVO.sub("", SISTEMA.sub("", CONFIRMAR.sub("", AVISO.sub("", crudo))))), m["canal"])
         if respuesta.strip().strip("*_").lower() == SILENCIO:  # en un grupo, lo que no era para él: no se manda nada
             respuesta = ""
@@ -2977,6 +3083,8 @@ def atender(m):
                 ("Para mandarme tus videos en calidad completa (sin que el chat los comprima): %s\nSirve por %d horas, para los "
                  "que quieras." % (enlace, ENLACE_SUBIR_VIDA // 3600)) if enlace else
                 "El link para mandarme videos en alta todavía no está: lo estoy preparando y te aviso apenas esté.")
+        if reels:
+            respuesta = (respuesta + "\n\n" if respuesta else "") + reels_enlace(cargar(), reels[0])
         por_instalar = None
         if pide_actualizar:
             try:
@@ -5570,12 +5678,98 @@ def enlace_nuevo(c, tipo, **datos):
     if not url:
         return ""
     t = secrets.token_urlsafe(18)
-    vida = ENLACE_BAJAR_VIDA if tipo == "bajar" else ENLACE_SUBIR_VIDA
+    vida = ENLACE_SUBIR_VIDA if tipo == "subir" else ENLACE_BAJAR_VIDA
     with _app_cerrojo:
         e = app_leer()
         e["enlaces"] = [x for x in e["enlaces"] if x["vence"] > time.time()][-199:] + [dict(datos, h=_h(t), tipo=tipo, vence=time.time() + vida)]
         app_guardar(e)
-    return "%s/app/%s/%s" % (url, "v" if tipo == "bajar" else "s", t)
+    return "%s/app/%s/%s" % (url, {"bajar": "v", "subir": "s", "reels": "e"}[tipo], t)
+
+
+# ── los reels de un video, armados en su teléfono (2026-12-14, JP: «la edición puede pasar en el teléfono; las
+# instrucciones las hace la IA en el servidor») ──
+# Llega un video por WhatsApp (comprimido) → este computador lo escucha (oir_video) → Rubén elige los reels (>> REELS)
+# → un link a turuben.cl/editar con el plan (palabras, tramos, huella; nunca el video) que se trae desde aquí
+# (/app/e/<link>) → el dueño elige el original en su teléfono y los reels se arman ahí, en calidad completa
+# (editor/src/plan.ts). Por ahora solo en los Rubén con "reels_telefono" en su config.
+EDITOR = "https://turuben.cl/editar/"
+PLANES = os.path.join(PRIV, "planes")
+EDITOR_ORIGENES = ("https://turuben.cl", "https://staging.turuben.cl", "http://127.0.0.1:5199", "http://localhost:5199")
+
+
+def reels_telefono(c):
+    return bool(c.get("reels_telefono"))
+
+
+def reels_plan(c, pedido):
+    """>> REELS: {"video": ruta, "reels": [{"titulo", "tramos": [[a, b], …]}]} → (plan, nombre del video), o ValueError."""
+    try:
+        d = json.loads(pedido)
+    except ValueError:
+        raise ValueError("la línea >> REELS no es un JSON válido")
+    real, mime = archivo_para_dueno(c, str(d.get("video") or ""), tope=0, cualquiera=True)
+    if not mime.startswith("video/"):
+        raise ValueError("eso no es un video")
+    oyo = oir_video(real)
+    if not oyo:
+        raise ValueError("no pude escuchar ese video")
+    dur, reels = oyo["duracion"], []
+    for r in (d.get("reels") or [])[:8]:
+        tramos = []
+        for x in (r.get("tramos") or [])[:20]:
+            try:
+                a, b = max(0.0, float(x[0])), min(dur, float(x[1]))
+            except (TypeError, ValueError, IndexError):
+                continue
+            if b - a >= 0.3:
+                tramos.append([round(a, 2), round(b, 2)])
+        if tramos:
+            reels.append({"titulo": str(r.get("titulo") or "Reel %d" % (len(reels) + 1)).strip()[:80], "tramos": tramos})
+    if not reels:
+        raise ValueError("ningún reel con tramos dentro del video (dura %.0f s)" % dur)
+    nombre = os.path.basename(real)
+    return {"version": 1, "video": {"nombre": nombre, "duracion": dur}, "palabras": oyo["palabras"],
+            "huella": oyo["huella"], "reels": reels}, nombre
+
+
+def reels_enlace(c, pedido):
+    """Lo que se le agrega a la respuesta de Rubén: el link a sus reels, o por qué no salió (para el dueño, sin errores crudos)."""
+    try:
+        plan, nombre = reels_plan(c, pedido)
+    except ValueError as e:
+        evento("No armé el link de los reels: %s" % e, "aviso")
+        return "Esta vez no me resultó preparar el link para armar tus reels. Pídemelo de nuevo y lo intento otra vez."
+    os.makedirs(PLANES, mode=0o700, exist_ok=True)
+    ruta = os.path.join(PLANES, uuid.uuid4().hex + ".json")
+    with open(ruta, "w", encoding="utf-8") as f:
+        json.dump(plan, f, ensure_ascii=False)
+    enlace = enlace_nuevo(c, "reels", ruta=ruta, nombre=nombre)
+    if not enlace:
+        return "El link para armar tus reels en el teléfono todavía no está: lo estoy preparando y te aviso apenas esté."
+    n = len(plan["reels"])
+    evento("Plan de %d reels de %s (%s)" % (n, nombre, os.path.basename(ruta)))
+    return ("%s, en calidad completa: %s#r=%s\nÁbrelo en tu teléfono y elige el video original de tu galería (el que grabaste, "
+            "no el del chat): se arman ahí mismo y el video no sube a ningún lado. El link sirve %d días." % (
+                "Tu reel" if n == 1 else "Tus %d reels" % n, c.get("editor_url") or EDITOR, enlace, ENLACE_BAJAR_VIDA // 86400))
+
+
+def app_plan(h, t):
+    """GET /app/e/<link>: el plan de unos reels, para la página del editor (otro origen: turuben.cl), sin llave."""
+    x = enlace_vivo(t, "reels")
+    origen = h.headers.get("Origin") or ""
+    cuerpo = b'{"error": "no existe"}'
+    if x and os.path.isfile(x["ruta"]):
+        with open(x["ruta"], "rb") as f:
+            cuerpo = f.read()
+    h.send_response(200 if x and cuerpo[:1] == b"{" and b'"error"' not in cuerpo[:20] else 404)
+    for k, v in (("Content-Type", "application/json; charset=utf-8"), ("Content-Length", str(len(cuerpo))),
+                 ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"),
+                 ("Access-Control-Allow-Origin", origen if origen in EDITOR_ORIGENES else EDITOR_ORIGENES[0]),
+                 ("Vary", "Origin"), ("Cross-Origin-Resource-Policy", "cross-origin")):
+        h.send_header(k, v)
+    h.end_headers()
+    if h.command != "HEAD":
+        h.wfile.write(cuerpo)
 
 
 def enlace_vivo(t, tipo):
@@ -5857,6 +6051,9 @@ def app_get(h, u):
             '%s<p class="peso">%s · calidad completa</p><a class="boton" href="%s/archivo?bajar=1" download="%s">Descargar</a>'
             '<p class="ayuda">En iPhone: después de descargar, ábrelo en Archivos → Compartir → Guardar video.</p>'
             % (ver, megas(os.path.getsize(x["ruta"])), t, n)).encode())])
+    m = re.match(r"^/app/e/([\w-]+)$", u.path)
+    if m:  # el plan de unos reels, para turuben.cl/editar
+        return app_plan(h, m.group(1))
     m = re.match(r"^/app/s/([\w-]+)$", u.path)
     if m:  # un link de "subir": la página para mandarle originales a Rubén
         if not enlace_vivo(m.group(1), "subir"):
