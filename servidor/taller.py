@@ -47,8 +47,12 @@ try:  # el bot propio del dueño (0.15). Mismo cuidado que hilo.py: un copiador 
     import telegram
 except ImportError:
     telegram = None
+try:  # el emoji al tiro (0.19): mismo cuidado
+    import emoji
+except ImportError:
+    emoji = None
 
-VERSION = "0.18.4"
+VERSION = "0.19.0"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -689,6 +693,47 @@ def wa_escribiendo(c, msg_id):  # marca leído + "escribiendo…"; si falla, no 
          timeout=8)
 
 
+REACCION_FIJA = {"audio": "🎧", "document": "📄"}  # lo que todavía no sabe qué dice (y si el modelo no está): 👀
+
+
+def wa_reaccion(c, a, msg_id, e):
+    """Una reacción (un emoji) al mensaje msg_id del dueño. Si falla, no importa."""
+    if es_ruben(c):
+        ruben(c, "POST", "enviar", {"reaccion": msg_id, "to": a, "emoji": e}, timeout=8)
+        return
+    w = c["whatsapp"]
+    http("POST", "%s/%s/%s/messages" % (GRAPH, c["meta"]["graph_version"], w["phone_number_id"]), w["token"],
+         {"messaging_product": "whatsapp", "recipient_type": "individual", "to": a, "type": "reaction",
+          "reaction": {"message_id": msg_id, "emoji": e}}, timeout=8)
+
+
+def reaccion_al_tiro(c, a, mid, texto, media):
+    """Apenas llega un mensaje del dueño por WhatsApp (JP, 2026-12-13: «esa instantaneidad es clave»): un emoji que tiene
+    que ver con lo que dijo, elegido por el modelo de este computador (emoji.py) en ~0,15 s. Un audio o un documento
+    todavía no se sabe qué dicen: emoji fijo, sin esperar. Una foto o un video, el modelo mira lo que escribió abajo."""
+    try:
+        e = REACCION_FIJA.get((media or {}).get("tipo"), "")
+        if not e and emoji:
+            dijo = re.sub(r"^\[[^\]]*\]\s*", "", texto or "") if media else texto
+            e = emoji.elegir(dijo)
+        wa_reaccion(c, a, mid, e or "👀")
+    except Exception as ex:  # noqa: BLE001
+        evento("No pude reaccionar con el emoji: %s" % ex, "aviso")
+
+
+def preparar_emoji():
+    """El modelo del emoji al tiro: si el dueño habla por WhatsApp, lo baja (una vez) y lo deja en memoria. Si se corta o
+    se cae, lo intenta de nuevo en un rato; mientras, la reacción sale igual, con 👀."""
+    while emoji:
+        try:
+            if cargar()["dueno"].get("whatsapp"):
+                if emoji.preparar(lambda t: evento(t)):
+                    emoji.arrancar()
+        except Exception as e:  # noqa: BLE001
+            evento("El modelo del emoji no quedó listo (lo intento de nuevo en un rato): %s" % e, "aviso")
+        time.sleep(600)
+
+
 def ig_verificar(token, ver):
     st, j = http("GET", "%s/%s/me?fields=user_id,username" % (IGRAPH, ver), token)
     if st != 200:
@@ -909,6 +954,8 @@ def llego(canal, de, mid, texto, media=None, ts=None, quien="", linea=None):
         return
     c = cargar()
     if de in c["dueno"].get(canal, []):
+        if canal == "whatsapp" and mid and c["encendido"]:
+            threading.Thread(target=reaccion_al_tiro, args=(c, de, mid, texto, media), daemon=True).start()
         anotar("conversacion.jsonl", de="dueno", canal=canal, texto=texto)
         if canal == "telegram" and c["telegram"].get("pide_ig"):  # lo que contesta al saludo (que no pasó por la IA)
             ig = usuario_instagram(texto) if not media else ""
@@ -4512,7 +4559,7 @@ def quieto():
     return not ocupadas and time.time() - float(ultima) > 300
 
 
-PROGRAMA = ("taller.py", "hilo.py", "guardia.py", "correo.py", "navegador.py", "telegram.py", "panel.html", "panel-avanzado.html",
+PROGRAMA = ("taller.py", "hilo.py", "guardia.py", "correo.py", "navegador.py", "telegram.py", "emoji.py", "panel.html", "panel-avanzado.html",
             "app.html", "app-sw.js", "enlace.html", "subir.html", "maestro.md", "atencion.md", "instalar.sh")
 PROGRAMA_DIRS = ("plantilla", "pasarela", "img")
 ANTERIOR = os.path.join(AQUI, ".anterior")          # el programa de antes de la última actualización (para volver solo)
@@ -7561,7 +7608,7 @@ def main():
     if CON_PANEL:
         anotar_puertos()  # los otros Rubén del computador saben dónde está este
     hilos = [trabajador, cuidar_hijos, recoger_conexion, escuchar_taller, arrancar_telegram, vigilar_despierto, buscar_version, avisar_actualizado, hilo_espacio,
-             vigilar_pin, esperar_historial, revisar_carpeta] + ([preparar_oido] if WIN else [])
+             vigilar_pin, esperar_historial, revisar_carpeta, preparar_emoji] + ([preparar_oido] if WIN else [])
     if CON_PANEL:
         hilos += [ThreadingHTTPServer(("127.0.0.1", PANEL_PORT), Panel).serve_forever,
                   ThreadingHTTPServer(("127.0.0.1", WEBHOOK_PORT), Webhook).serve_forever]

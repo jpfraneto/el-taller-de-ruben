@@ -267,7 +267,8 @@ async function tgReaccion(env, chat, id, emoji) {
 // sus dueños.
 //   POST /ruben/alta  [Bearer <llave de su espacio>] {cliente?, clave?}  → {cliente, clave?, phone_number_id, numero}   sin llave: cualquiera (tope por IP)
 //   POST /ruben/codigo?c=   (Bearer <clave>) {codigo}                  su código de pareo (30 min, sirve una vez)
-//   POST /ruben/enviar?c=   (Bearer <clave>) {to, texto} | {leido}    texto a un dueño suyo · "leído + escribiendo…"
+//   POST /ruben/enviar?c=   (Bearer <clave>) {to, texto} | {leido} | {reaccion, to, emoji}   texto a un dueño suyo · "leído +
+//                           escribiendo…" · un emoji al mensaje que le acaba de llegar de su dueño (el emoji al tiro, 0.19)
 //   GET  /ruben/media?c=&id=   (Bearer <clave>)                         un archivo que le llegó a él
 //   POST /ruben/archivo?c=&to=&nombre=   (Bearer <clave>, el archivo en el cuerpo)   un archivo a un dueño suyo (o, desde el de El Taller, a un lead de 24 h)
 //   POST /ruben/admin/atar  (Bearer RUBEN_ADMIN_CLAVE) {de, cliente, forzar?}   El Taller ata un número a un computador sin código
@@ -794,6 +795,15 @@ async function ruben(request, env, url) {
         if (t) return json(await tg(env, "sendChatAction", { chat_id: t[1], action: "typing" }));
         return json(await graph(env, "POST", `${env.RUBEN_PNID}/messages`, env.RUBEN_WA_TOKEN,
           { messaging_product: "whatsapp", status: "read", message_id: String(d.leido), typing_indicator: { type: "text" } }));
+      }
+      if (d.reaccion) {  // el emoji al tiro: solo a un mensaje que le llegó a él, de un dueño suyo, y un emoji (no texto)
+        const e = String(d.emoji || "");
+        if (!e || e.length > 8 || /[\p{L}\p{N}\s]/u.test(e)) return json({ error: "emoji" }, 400);
+        if (!(await cajaPedir(env, "cliente:" + cliente, "/ruben/tiene", { id: String(d.reaccion) })).ok) return json({ error: "no es tuyo" }, 403);
+        const de = String(d.to || "").replace(/\D/g, "");
+        if (!de || (await cajaPedir(env, "ruben", "/ruben/ruta", { de })).cliente !== cliente) return json({ error: "ese número no es dueño de este computador" }, 403);
+        return json(await graph(env, "POST", `${env.RUBEN_PNID}/messages`, env.RUBEN_WA_TOKEN,
+          { messaging_product: "whatsapp", recipient_type: "individual", to: de, type: "reaction", reaction: { message_id: String(d.reaccion), emoji: e } }));
       }
       const a = String(d.to || "").replace(/\D/g, "");
       if (!a || typeof d.texto !== "string" || !d.texto.trim()) return json({ error: "falta to o texto" }, 400);
