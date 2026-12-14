@@ -65,7 +65,7 @@ export default function Info({ instalar }) {
             <a className="boton suave" href="#">Crea a tu Rubén</a>
           </article>
           <article className="precio destacado">
-            <h3>Plan Rubén <span className="pronto">5 cupos</span></h3>
+            <h3>Plan Rubén</h3>
             <p className="monto">88 USD<small>/mes</small></p>
             <ul className="incluye">
               {PLAN.map(([t, d]) => <li key={t}><b>{t}.</b> {d}</li>)}
