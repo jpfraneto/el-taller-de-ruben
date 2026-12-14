@@ -53,7 +53,7 @@ async function responder(request, env) {
       if (/\.(sh|ps1|sig)$/.test(url.pathname)) h.set("content-type", "text/plain; charset=utf-8");
       return new Response(r.body, { status: r.status, headers: h });
     }
-    if (url.pathname === "/" || url.pathname === "/cuentas.json" || url.pathname.startsWith("/img/")) return env.ASSETS.fetch(request);
+    if (url.pathname === "/" || url.pathname === "/cuentas.json" || url.pathname === "/conversacion.json" || url.pathname.startsWith("/img/")) return env.ASSETS.fetch(request);
     // la escena 3D de la puerta (titere/web, publicada con titere/publicar-escena.sh): Rubén, el bosque y el código de la página
     if (url.pathname.startsWith("/escena/")) return env.ASSETS.fetch(request);
     if (url.pathname.startsWith("/reporte/")) return Response.redirect(`https://jpfraneto.com${resto}`, 301);
