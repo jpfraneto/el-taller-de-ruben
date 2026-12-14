@@ -59,7 +59,7 @@ try:  # Los instaladores anteriores todavía no copian este módulo.
 except ImportError:
     higgsfield = None
 
-VERSION = "0.21.0"
+VERSION = "0.21.1"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -1739,6 +1739,9 @@ del final). Corta en frases completas: empieza un poco antes de su primera palab
 El Taller le manda un link: lo abre en su teléfono, elige el original de su galería y los reels se arman ahí, en calidad
 completa, con subtítulos y sin las pausas largas; el video no sube. Para esto no le pidas >> SUBIR. Tú no inventes el
 link ni prometas cómo quedan: dile qué elegiste y por qué, corto.
+Aquí tú solo eliges: no edites ni armes el video en este computador (nada de la skill reels, reelkit ni ffmpeg, ni una
+versión liviana) y no le mandes archivos con >> ARCHIVO. Contesta apenas elijas, sin probar nada antes: el dueño espera
+el link, y el teléfono hace el resto. Solo si él te pide después que lo armes tú, lo haces como antes.
 """
 
 
@@ -2936,8 +2939,8 @@ def texto_del_dueno(c, partes):
                     nombre, rel, ". El Taller lo pasó a texto; dice: «%s»" % dijo if dijo else
                     ". El Taller lo escuchó (dura %.0f s; cada frase con el segundo donde empieza): «%s»" % (oyo["duracion"], frases(oyo["palabras"]))
                     if oyo and oyo["palabras"] else "",
-                    ". Llegó por WhatsApp, que comprime los videos: si quiere reels, elígelos tú (>> REELS) y se arman en su "
-                    "teléfono con el original" if oyo and oyo["palabras"] and media.get("canal", "whatsapp") == "whatsapp" else
+                    ". Llegó por WhatsApp, que comprime los videos: si quiere reels, solo elígelos (>> REELS, sin editarlo aquí) "
+                    "y se arman en su teléfono con el original" if oyo and oyo["palabras"] and media.get("canal", "whatsapp") == "whatsapp" else
                     ". Llegó por WhatsApp, que comprime los videos: si es para un reel o algo que se publica, ofrécele "
                     "mandarlo en calidad completa (>> SUBIR)" if media["tipo"] == "video" and media.get("canal", "whatsapp") == "whatsapp" else ""), 1)
                 evento("Guardé %s del dueño en %s%s" % (nombre, rel, " (transcrito)" if dijo else ""))
@@ -5747,7 +5750,7 @@ def reels_enlace(c, pedido):
     if not enlace:
         return "El link para armar tus reels en el teléfono todavía no está: lo estoy preparando y te aviso apenas esté."
     n = len(plan["reels"])
-    evento("Plan de %d reels de %s (%s)" % (n, nombre, os.path.basename(ruta)))
+    evento("Plan de %s de %s (%s)" % ("1 reel" if n == 1 else "%d reels" % n, nombre, os.path.basename(ruta)))
     return ("%s, en calidad completa: %s#r=%s\nÁbrelo en tu teléfono y elige el video original de tu galería (el que grabaste, "
             "no el del chat): se arman ahí mismo y el video no sube a ningún lado. El link sirve %d días." % (
                 "Tu reel" if n == 1 else "Tus %d reels" % n, c.get("editor_url") or EDITOR, enlace, ENLACE_BAJAR_VIDA // 86400))
@@ -5761,6 +5764,8 @@ def app_plan(h, t):
     if x and os.path.isfile(x["ruta"]):
         with open(x["ruta"], "rb") as f:
             cuerpo = f.read()
+        if h.command == "GET":
+            evento("El teléfono abrió el link de los reels de %s: los arma ahí, con el original" % x.get("nombre", "un video"))
     h.send_response(200 if x and cuerpo[:1] == b"{" and b'"error"' not in cuerpo[:20] else 404)
     for k, v in (("Content-Type", "application/json; charset=utf-8"), ("Content-Length", str(len(cuerpo))),
                  ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"),
