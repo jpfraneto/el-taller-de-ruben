@@ -2945,7 +2945,11 @@ def texto_del_dueno(c, partes):
                     "mandarlo en calidad completa (>> SUBIR)" if media["tipo"] == "video" and media.get("canal", "whatsapp") == "whatsapp" else ""), 1)
                 evento("Guardé %s del dueño en %s%s" % (nombre, rel, " (transcrito)" if dijo else ""))
             except Exception as e:  # noqa: BLE001
-                t = t.replace("[%s]" % nombre, "[%s que mandó y que no pude bajar: %s]" % (nombre, e), 1)
+                # 2026-12-15 (JP): por Telegram un video de más de 20 MB no baja, y Rubén le decía al dueño que ese era
+                # el tope; no lo hay: el link de subida y la app reciben videos del tamaño que sea
+                t = t.replace("[%s]" % nombre, "[%s que mandó y que no pude bajar: %s%s]" % (nombre, e,
+                    ". No le digas que hay un tope: ofrécele mandarlo entero por el link para subir (>> SUBIR) o por la app "
+                    "(>> APP), que reciben videos del tamaño que sea" if media["tipo"] == "video" else ""), 1)
         out.append(t)
     texto = "\n\n".join(out)
     if atrasado(partes):
