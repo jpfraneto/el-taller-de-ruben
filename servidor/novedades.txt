@@ -1,3 +1,4 @@
+Cada monto que te da Rubén dice de dónde viene (la cartola, el contrato, una factura, lo que tú dijiste, un presupuesto o un supuesto), y el contrato y la cartola mandan. Lo que no sabe y cambiaría una decisión te lo pregunta, de a una cosa; lo demás lo rotula como supuesto y sigue.
 Rubén ya no te da números sueltos: cada monto de tu plata sale de un cálculo guardado, con de dónde viene y qué tan firme es, y si una cifra que te dio cambia, te dice la de antes, la de ahora y por qué. Si no la tiene calculada, te dice que la calcula, en vez de adivinar.
 Rubén te reacciona con un emoji apenas le escribes por WhatsApp, y lo que le pides directo en tu chat lo hace al tiro, sin pedirte PIN.
 Rubén se actualiza solo cuando no está trabajando: prueba cada versión antes de instalarla y, si una nueva no arranca, vuelve sola a la anterior. Y si Telegram le entrega un mensaje tarde, queda anotado por qué.

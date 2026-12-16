@@ -60,7 +60,7 @@ try:  # Los instaladores anteriores todavía no copian este módulo.
 except ImportError:
     higgsfield = None
 
-VERSION = "0.22.0"
+VERSION = "0.22.1"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
