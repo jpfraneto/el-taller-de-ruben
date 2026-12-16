@@ -60,7 +60,7 @@ try:  # Los instaladores anteriores todavía no copian este módulo.
 except ImportError:
     higgsfield = None
 
-VERSION = "0.22.1"
+VERSION = "0.22.2"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -821,9 +821,13 @@ def partir(texto, n):
     return out + ([texto] if texto else [])
 
 
+MARCA_SUELTA = re.compile(r"^[\s*_`]*>{1,2}\s*[A-ZÁÉÍÓÚÑ]{3,}\b.*$\n?", re.M)  # (>> CIFRAS, >> CONFIRMAR…: son para El Taller)
+
+
 def para_chat(texto, canal):
-    """Lo que escribe Claude → texto de chat: sin títulos ni tablas; **negrita** → *negrita* en WhatsApp."""
-    t = re.sub(r"^#{1,6}\s*", "", texto.strip(), flags=re.M)
+    """Lo que escribe Claude → texto de chat: sin títulos ni tablas; **negrita** → *negrita* en WhatsApp. Una línea >> que
+    se haya colado por cualquier camino no le llega a la persona: es para El Taller, y para ella es ruido."""
+    t = re.sub(r"^#{1,6}\s*", "", MARCA_SUELTA.sub("", texto).strip(), flags=re.M)
     t = re.sub(r"^\s*\|?[-:| ]{3,}\|?\s*$", "", t, flags=re.M)
     t = re.sub(r"\*\*(.+?)\*\*", r"*\1*" if canal == "whatsapp" else r"\1", t)
     if canal == "instagram":
@@ -3077,6 +3081,20 @@ def cartero(c, m, listo):
                 texto = open(ruta, encoding="utf-8").read().strip()[:3000]
                 os.remove(ruta)
                 if texto:
+                    # lo que escribe a la mitad del trabajo pasa por la misma revisión de números que la respuesta final
+                    dicho = "\n".join(x.get("texto") or "" for x in m["partes"]) if not m.get("sistema") else ""
+                    problemas, usadas = cifras_problemas(cargar(), texto, dicho) if carpeta(cargar()) else ([], [])
+                    if problemas:
+                        anotar("cifras.jsonl", chat=str(m["a"]), texto=texto[:4000], problemas=problemas)
+                        evento("No mandé lo que Rubén escribió a la mitad: números sin respaldo", "aviso")
+                        with open(os.path.join(ent, ".tmp"), "w", encoding="utf-8") as f:
+                            f.write("[El Taller] No le mandé tu mensaje de recién: trae plata que no calza con un cálculo "
+                                    "guardado.\n%s\nArréglalo (la regla «La plata y los números») y mándalo de nuevo, o "
+                                    "ponlo en tu respuesta final con su línea >> CIFRAS. Lo que ibas a mandar:\n\n%s" % (
+                                        "\n".join("- " + p for p in problemas), texto))
+                        os.replace(os.path.join(ent, ".tmp"), os.path.join(ent, "%09d-taller.txt" % (int(time.time()) % 10 ** 9)))
+                        continue
+                    cifras_recordar(cargar(), usadas, m["a"])
                     reloj["dijo"] = True
                     enviar(cargar(), m["canal"], m["a"], para_chat(texto, m["canal"]))
                     anotar("conversacion.jsonl", de="amigo", canal=m["canal"], texto=texto)
