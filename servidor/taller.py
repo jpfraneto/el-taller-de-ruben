@@ -16,6 +16,7 @@ Variables (pruebas): TALLER_HOME (carpeta del negocio va adentro, por defecto ~/
 """
 import array
 import base64
+import csv
 import difflib
 import hashlib
 import hmac
@@ -59,7 +60,7 @@ try:  # Los instaladores anteriores todavía no copian este módulo.
 except ImportError:
     higgsfield = None
 
-VERSION = "0.21.1"
+VERSION = "0.22.0"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 BASE = os.environ.get("TALLER_HOME") or os.path.join(HOME, "ElTaller")
@@ -411,9 +412,10 @@ def crear_negocio(nombre, dueno, instagram, contexto):
     escritos = []
     pares = [(agents_md, os.path.join(d, "AGENTS.md"))]
     pares += [(os.path.join(neg, f), os.path.join(d, "negocio", f)) for f in sorted(os.listdir(neg)) if f.endswith(".md")]
-    if os.path.isdir(os.path.join(neg, "material")):  # el footage del dueño: videos, fotos, su música
-        os.makedirs(os.path.join(d, "negocio", "material"), exist_ok=True)
-        pares.append((os.path.join(neg, "material", "LEEME.md"), os.path.join(d, "negocio", "material", "LEEME.md")))
+    for sub in ("material", "cifras"):  # el footage del dueño (videos, fotos, su música) y la plata (filas, script, estados)
+        if os.path.isfile(os.path.join(neg, sub, "LEEME.md")):
+            os.makedirs(os.path.join(d, "negocio", sub), exist_ok=True)
+            pares.append((os.path.join(neg, sub, "LEEME.md"), os.path.join(d, "negocio", sub, "LEEME.md")))
     for src, dst in pares:
         if os.path.exists(dst):
             continue  # nunca pisar lo que ya existe
@@ -2200,6 +2202,223 @@ def revisar_antes(c, m, crudo):
     return REVISADO.sub("", otro)
 
 
+# ───────── La plata y los números ─────────
+# 2026-12-15: pasada la medianoche, con Iván asustado, Pato le dio números que cambiaban de un mensaje a otro (66, 91,6,
+# 25,6, «unos 29 a favor» que después no era): sumas hechas en el mensaje, con palabras que no significaban lo mismo dos
+# veces. JP, 2026-12-16: los números son el código fuente de la plata del negocio, y la confianza no se negocia. Desde ahora
+# cada monto que le llega a alguien sale de un estado calculado (un JSON con «cifras», que escribe un script desde las filas
+# con su fuente) y el mensaje lo cita con >> CIFRAS. El Taller revisa cada monto contra ese estado antes de mandarlo, y
+# recuerda lo que ya se dijo: si una cifra cambió, el mensaje tiene que decir la de antes.
+CIFRAS = re.compile(r"^[\s*_`]*(?:>{1,2}\s*)?CIFRAS\s*:\s*(.+?)[*_`\s]*$", re.M)
+CIFRAS_INTENTOS = 2  # veces que Rubén lo puede rehacer; después sale el mensaje seguro, sin números
+CIFRAS_SEGURO = "Lo estoy recalculando para no darte un número que después cambie; te lo mando en un rato."
+CIFRAS_PENDIENTE = "[El Taller] Quedaste de recalcular."  # la nota que le llega después del mensaje seguro (una sola vez)
+# Con unidad: 9,9 M · 12,4 millones · 500 mil · 1.000 millones. La «M» va en mayúscula (m² no es plata).
+_PLATA_UNIDAD = re.compile(r"(?<![\d.,\w])(\$\s*)?(\d{1,3}(?:\.\d{3})+|\d+)(?:[.,](\d{1,2}))?(?!\d)\s*(?:de\s+)?"
+                           r"(millones|mill[oó]n|MM|M|mil)(?![\wáéíóú²³])")
+# Pesos con puntos: 12.445.755 · $289.990. No un RUT (77.316.732-K) ni algo que se mide (1.000 UF, 1.200 m²).
+_PLATA_PUNTOS = re.compile(r"(?<![\d.,\w])(\$\s*)?(\d{1,3}(?:\.\d{3})+)(?![\d]|[.,]\d|\s*-\s*[\dkK]\b)"
+                           r"(?!\s*(?:UF|US|m²|m2|m³|m3|km|kg|cc|ml|bytes|litros|metros|unidades)\b)")
+_PLATA_PESOS = re.compile(r"\$\s*(\d+)(?![\d.,]\d)")  # $500 (sin puntos, pero con el signo)
+_UNIDADES = {"millones": 1e6, "millon": 1e6, "millón": 1e6, "mm": 1e6, "m": 1e6, "mil": 1e3}
+
+
+def plata_en(texto):
+    """Los montos de un texto → [{texto, valor, tol}] (tol: lo que se redondeó al mostrarlo). Fechas, porcentajes, días,
+    teléfonos, RUTs y folios no cuentan: solo lo que trae puntos de miles, una unidad (M, millones, mil) o el signo $."""
+    out, tapado = [], list(texto)
+
+    def tapar_(a, b):
+        tapado[a:b] = " " * (b - a)
+    for x in _PLATA_UNIDAD.finditer(texto):
+        u = _UNIDADES[x.group(4).lower()]
+        dec = x.group(3) or ""
+        v = (int(x.group(2).replace(".", "")) + (int(dec) / 10 ** len(dec) if dec else 0)) * u
+        out.append({"texto": x.group(0).strip(), "valor": v, "tol": 0.5 * u / 10 ** len(dec)})
+        tapar_(*x.span())
+    resto = "".join(tapado)
+    for x in _PLATA_PUNTOS.finditer(resto):
+        out.append({"texto": x.group(0).strip(), "valor": float(x.group(2).replace(".", "")), "tol": 0.5})
+        tapar_(*x.span())
+    resto = "".join(tapado)
+    for x in _PLATA_PESOS.finditer(resto):
+        if int(x.group(1)):
+            out.append({"texto": x.group(0).strip(), "valor": float(x.group(1)), "tol": 0.5})
+    return out
+
+
+def _calza(f, v):
+    return abs(abs(float(v)) - f["valor"]) <= f["tol"] + 0.5
+
+
+def _pesos(v):
+    return "$" + format(round(float(v)), ",").replace(",", ".")
+
+
+def cifras_estado(c, ruta):
+    """Un estado (JSON con «cifras») dentro de la carpeta → (montos en pesos [{id, nombre, valor}], valores de antes)."""
+    d = os.path.realpath(carpeta(c))
+    p = os.path.realpath(os.path.join(d, os.path.expanduser(ruta.strip().strip("`'\"«»"))))
+    if not p.startswith(d + os.sep) or not os.path.isfile(p):
+        raise ValueError("no existe (tiene que estar en la carpeta del negocio)")
+    if p.lower().endswith(".csv"):  # filas con su fuente (la cartola, el libro): cada celda es un dato que se puede citar, no una suma
+        montos = []
+        with open(p, encoding="utf-8", newline="") as f:
+            for i, fila in enumerate(csv.DictReader(f)):
+                for col, v in fila.items():
+                    s = re.sub(r"[$\s]", "", str(v or ""))
+                    en_millones = re.search(r"(_mm?|millones)$", str(col or "").lower())  # (monto_m: 10.323 son 10,3 M)
+                    if not en_millones and re.fullmatch(r"-?\d{1,3}(?:\.\d{3})+", s):
+                        n = float(s.replace(".", ""))
+                    elif re.fullmatch(r"-?\d+(?:[.,]\d+)?", s):
+                        n = float(s.replace(",", ".")) * (1e6 if en_millones else 1)
+                    else:
+                        continue
+                    montos.append({"id": "", "nombre": "%s, fila %d" % (os.path.basename(p), i + 2), "valor": n})
+        return montos, []
+    with open(p, encoding="utf-8") as f:
+        e = json.load(f)
+    if not isinstance(e, dict) or not isinstance(e.get("cifras"), list):
+        raise ValueError("no es un estado: le falta la lista «cifras»")
+    montos = []
+    for x in e["cifras"]:
+        u = str(x.get("unidad") or "CLP").strip().lower()
+        mult = 1.0 if u in ("clp", "$", "pesos") else _UNIDADES.get(u)
+        if mult is None or not isinstance(x.get("valor"), (int, float)) or not x.get("id"):
+            continue  # un %, unos días, unos m²: no es plata
+        montos.append({"id": str(x["id"]), "nombre": x.get("nombre") or str(x["id"]), "valor": float(x["valor"]) * mult})
+    antes = [float(y["antes"]) for y in e.get("cambios") or [] if isinstance(y, dict) and isinstance(y.get("antes"), (int, float))]
+    return montos, antes
+
+
+def _cifras_registro(c):
+    return os.path.join(carpeta(c), ".conversaciones", "cifras-enviadas.json")
+
+
+def cifras_enviadas(c):
+    try:
+        with open(_cifras_registro(c), encoding="utf-8") as f:
+            r = json.load(f)
+        return r if isinstance(r, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def cifras_problemas(c, crudo, dicho=""):
+    """Lo que no puede salir: montos sin >> CIFRAS, que no están en el estado o que cambiaron sin decirlo. → (problemas,
+    cifras que se usaron). Los montos que dijo él mismo en su mensaje (dicho) pasan."""
+    visible = crudo
+    for r in (CIFRAS, ARCHIVO, CONFIRMAR, SISTEMA, AVISO, OTRO_RUBEN, REVISADO, REELS_MARCA, META, MISION, CUMPLIDA, REVISAR):
+        visible = r.sub("", visible)
+    dichas = plata_en(dicho)
+    figs = [f for f in plata_en(visible) if not any(abs(f["valor"] - g["valor"]) <= max(f["tol"], g["tol"]) + 0.5 for g in dichas)]
+    if not figs:
+        return [], []
+    rutas = [x.strip() for x in CIFRAS.findall(crudo)][:5]
+    if not rutas:
+        return ["No dices de dónde salen (falta la línea >> CIFRAS: <ruta del estado>): %s" % ", ".join(
+            "«%s»" % f["texto"] for f in figs)], []
+    montos, antes, problemas, usadas = [], [], [], []
+    for r in rutas:
+        try:
+            m_, a_ = cifras_estado(c, r)
+            montos += m_
+            antes += a_
+        except (OSError, ValueError) as e:
+            problemas.append("El estado %s: %s" % (r, e))
+    reg = cifras_enviadas(c)
+    for f in figs:
+        ids = [x for x in montos if _calza(f, x["valor"])]
+        if not ids:
+            if not any(_calza(f, v) for v in antes + [y.get("valor", 0) for y in reg.values()]):  # (la de antes, dicha como cambio)
+                problemas.append("«%s» no está en %s: no lo sumes en el mensaje" % (f["texto"], ", ".join(rutas)))
+            continue
+        cambiaron = [x for x in ids if x["id"] and x["id"] in reg and abs(float(reg[x["id"]].get("valor", 0)) - x["valor"]) >= 1]
+        if cambiaron and len(cambiaron) == len(ids):
+            x = cambiaron[0]
+            v0 = float(reg[x["id"]]["valor"])
+            if not any(_calza(g, v0) for g in plata_en(visible)):
+                problemas.append("El %s dijiste %s para «%s» y ahora es «%s»: di primero que cambió y por qué (está en "
+                                 "«cambios» del estado)" % (str(reg[x["id"]].get("fecha", "?"))[:10], _pesos(v0), x["nombre"], f["texto"]))
+        if len(ids) == 1 and ids[0]["id"]:  # (una celda de un CSV no tiene id: no se sigue)
+            usadas.append(ids[0])
+    return problemas, usadas
+
+
+def cifras_recordar(c, usadas, chat):
+    if not usadas or not carpeta(c):
+        return
+    p = _cifras_registro(c)
+    reg = cifras_enviadas(c)
+    for x in usadas:
+        reg[x["id"]] = {"valor": x["valor"], "nombre": x["nombre"], "fecha": ahora(), "chat": str(chat)}
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(reg, f, ensure_ascii=False, indent=1)
+        os.replace(p + ".tmp", p)
+    except OSError as e:
+        evento("No pude anotar las cifras que dije: %s" % e, "aviso")
+
+
+def _estados_cerca(c):
+    """Los estados que hay en la carpeta (cifras/ o estado/), los más nuevos primero: para que Rubén sepa cuál citar."""
+    d, out = carpeta(c), []
+    for raiz, dirs, archivos in os.walk(d):
+        dirs[:] = [x for x in dirs if not x.startswith(".") and x not in ("node_modules", "material", "reels")]
+        if raiz[len(d):].count(os.sep) > 3:
+            dirs[:] = []
+        if os.path.basename(raiz) in ("cifras", "estado"):
+            out += [os.path.join(raiz, x) for x in archivos if x.endswith(".json")]
+    out.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+    return [os.path.relpath(p, d) for p in out[:3]]
+
+
+def revisar_cifras(c, m, crudo):
+    """Antes de que le llegue plata en un mensaje: cada monto contra el estado que cita (>> CIFRAS). Si no calza, Rubén lo
+    rehace (hasta CIFRAS_INTENTOS veces, en la misma sesión); si igual no, sale CIFRAS_SEGURO y queda anotado. → el crudo."""
+    if not carpeta(c):
+        return crudo
+    dicho = "\n".join(x.get("texto") or "" for x in m["partes"]) if not m.get("sistema") else ""
+    original = crudo
+    for intento in range(CIFRAS_INTENTOS + 1):
+        problemas, usadas = cifras_problemas(c, crudo, dicho)
+        if not problemas:
+            cifras_recordar(c, usadas, m["a"])
+            return crudo
+        evento("Números sin respaldo en lo que iba a mandar (%d): %s" % (intento + 1, " · ".join(problemas)[:300]), "aviso")
+        if intento == CIFRAS_INTENTOS:
+            break
+        hay = _estados_cerca(c)
+        texto = ("[El Taller] Antes de que esto le llegue a %s: hay plata en tu mensaje que no sale de un cálculo guardado.\n\n%s"
+                 "\n\nLa regla («La plata y los números»): cada monto sale de un estado calculado (un JSON con «cifras», que escribe "
+                 "un script desde las filas con su fuente) y el mensaje termina con `>> CIFRAS: <ruta>`.%s Si el número que "
+                 "quieres dar no está, no lo sumes en el mensaje: agrégalo al cálculo, córrelo y usa lo que da, o saca ese número. "
+                 "Si una cifra que ya le diste cambió, dilo primero: «antes te dije X, ahora es Y, porque Z». Escribe de nuevo el "
+                 "mensaje completo para él, con sus líneas >>. Lo que le ibas a mandar:\n\n%s") % (
+            c["negocio"].get("dueno") or "el dueño", "\n".join("- " + p for p in problemas),
+            (" Los estados que hay: %s." % ", ".join(hay)) if hay else "", crudo)
+        try:
+            otro = pensar(cargar(), {"canal": m["canal"], "texto": texto, "sistema": True, "a": m["a"]})
+        except Parado:
+            raise
+        except Exception as e:  # noqa: BLE001
+            evento("No pude pedirle a Rubén que rehiciera los números: %s" % e, "aviso")
+            break
+        if not otro.strip():
+            break
+        crudo = otro
+    anotar("cifras.jsonl", chat=str(m["a"]), texto=original[:4000], problemas=problemas)
+    evento("No mandé números sin respaldo: le dije que lo estoy recalculando", "aviso")
+    if not (m.get("sistema") and CIFRAS_PENDIENTE in (m["partes"][-1].get("texto") or "")):  # una vez: que cumpla lo que dijo
+        encolar(m["canal"], m["a"], "dueno", "", "%s Le dijiste a %s que lo estabas recalculando. Arma el cálculo que faltaba "
+                "(las filas con su fuente, el script, el estado), córrelo y mándale la respuesta con lo que da y su línea "
+                ">> CIFRAS. Lo que le ibas a decir, que no salió:\n\n%s\n\nPor qué no salió:\n%s" % (
+                    CIFRAS_PENDIENTE, c["negocio"].get("dueno") or "él", original[:3000], "\n".join("- " + p for p in problemas)),
+                sistema=True)
+    return CIFRAS_SEGURO
+
+
 _ordenar = {"intentado": False}
 
 
@@ -3061,6 +3280,10 @@ def atender(m):
             if revisado is not crudo:
                 crudo, mas = mundo_marcas(cargar(), revisado)
                 del_mundo += mas
+            con_cifras = revisar_cifras(cargar(), m, crudo)
+            if con_cifras is not crudo:
+                crudo, mas = mundo_marcas(cargar(), con_cifras)
+                del_mundo += mas
         if higgsfield and del_dueno and resultado_hf is None:
             crudo = higgsfield.propuesta(PRIV, m, crudo)
         avisos = [x.strip() for x in AVISO.findall(crudo)] if not del_dueno else []
@@ -3073,7 +3296,7 @@ def atender(m):
         pide_actualizar = bool(ACTUALIZAR_MARCA.search(crudo)) and del_dueno
         reels = REELS_MARCA.findall(crudo)[-1:] if del_dueno and reels_telefono(c) else []
         crudo = REELS_MARCA.sub("", ACTUALIZAR_MARCA.sub("", SUBIR_MARCA.sub("", APP_MARCA.sub("", crudo))))
-        respuesta = para_chat(OTRO_RUBEN.sub("", ARCHIVO.sub("", SISTEMA.sub("", CONFIRMAR.sub("", AVISO.sub("", crudo))))), m["canal"])
+        respuesta = para_chat(OTRO_RUBEN.sub("", ARCHIVO.sub("", SISTEMA.sub("", CONFIRMAR.sub("", AVISO.sub("", CIFRAS.sub("", crudo)))))), m["canal"])
         if respuesta.strip().strip("*_").lower() == SILENCIO:  # en un grupo, lo que no era para él: no se manda nada
             respuesta = ""
         if del_mundo:  # «Anotado para siempre: …»: que vea que quedó

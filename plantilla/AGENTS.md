@@ -29,6 +29,9 @@ está aquí, en `negocio/`, no en tu cabeza. Instalado con El Taller el {{FECHA}
 - **Material** para reels e historias (videos, fotos, audios, su música; los links se bajan aquí): `negocio/material/`.
 - **Equipo** (lo que tiene para grabar, con su link): `negocio/equipo.md`. Lo que le pidas grabar, con eso.
 - Cuentas (cuáles existen, de quién son): `cuentas.md`. **Sin contraseñas, claves ni tokens, nunca.**
+- **La plata** (lo que entra, lo que sale, lo que se debe): `negocio/cifras/`. Las filas con su fuente, el script que
+  las calcula y los estados que escribe (JSON con «cifras»). Cada monto que le das a {{DUENO}} sale de ahí, nunca de una
+  suma en el mensaje; si cambió, le dices la cifra de antes, la de ahora y por qué.
 - **Canales** (el WhatsApp del negocio, su Instagram y en qué estado están): `negocio/amigo.md`.
 - Para conocer su marca desde su Instagram (la misión «Tu marca»: escribe `negocio/marca.md`), usa `/marca`.
 - Para guardar algo, usa `/recordar`. Para un resumen, `/mi-negocio`. Cuando {{DUENO}} te mande un plan
